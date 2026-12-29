@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { Fraunces, Inter } from "next/font/google";
+import { Cormorant_Garamond, Inter } from "next/font/google";
 import { RESTAURANT } from "@/lib/restaurant";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
-const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
+const cormorant = Cormorant_Garamond({ variable: "--font-cormorant", subsets: ["latin"], weight: ["400", "500", "600", "700"], style: ["normal", "italic"] });
 
 export const metadata: Metadata = {
   metadataBase: new URL(RESTAURANT.siteUrl),
@@ -14,16 +14,21 @@ export const metadata: Metadata = {
     template: `%s | ${RESTAURANT.name}`,
   },
   description: RESTAURANT.description,
-  openGraph: { title: RESTAURANT.name, description: RESTAURANT.description, type: "website", siteName: RESTAURANT.name },
+  openGraph: { title: RESTAURANT.name, description: RESTAURANT.description, type: "website", siteName: RESTAURANT.name, images: ["/images/hero.jpg"] },
 };
 
-export const viewport: Viewport = { themeColor: "#3a441f" };
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f2e9" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0d0b" },
+  ],
+};
 
 const GA_ID = process.env.NEXT_PUBLIC_GA_ID;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${fraunces.variable} h-full antialiased`}>
+    <html lang="en" className={`${inter.variable} ${cormorant.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">
         {children}
         {GA_ID && (

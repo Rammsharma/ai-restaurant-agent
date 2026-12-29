@@ -10,7 +10,7 @@ function todayIn(tz: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
-const input = "w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 outline-none focus:border-olive-600 focus:ring-2 focus:ring-olive-100";
+const input = "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-fg outline-none transition focus:border-gold focus:ring-2 focus:ring-gold/20";
 
 export default function ReservationForm({ maxParty, phone }: { maxParty: number; phone: string }) {
   const [date, setDate] = useState(() => todayIn("America/Chicago"));
@@ -73,13 +73,13 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
 
   if (done) {
     return (
-      <div className="rounded-3xl bg-white p-8 ring-1 ring-stone-200">
-        <p className="text-sm font-semibold uppercase tracking-wide text-olive-700">You&apos;re booked</p>
-        <h2 className="mt-2 font-display text-3xl font-semibold">{done.dateLabel} at {done.timeLabel}</h2>
-        <p className="mt-2 text-stone-600">Table for {done.partySize} under {done.name}.</p>
-        <p className="mt-4 inline-block rounded-xl bg-olive-50 px-4 py-2 font-mono text-lg font-semibold text-olive-800">{done.code}</p>
-        <p className="mt-4 text-sm text-stone-500">Keep this code to change or cancel with Olive. We hold tables for 15 minutes.</p>
-        <button onClick={() => { setDone(null); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="mt-6 font-semibold text-olive-700 underline underline-offset-4">
+      <div className="rounded-[28px] border border-line bg-surface p-8 shadow-xl shadow-black/5">
+        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-gold">You&apos;re booked</p>
+        <h2 className="mt-2 font-display text-4xl font-medium">{done.dateLabel} at {done.timeLabel}</h2>
+        <p className="mt-2 text-muted">Table for {done.partySize} under {done.name}.</p>
+        <p className="mt-4 inline-block rounded-xl border border-gold/40 bg-surface-2 px-4 py-2 font-mono text-lg font-semibold text-gold">{done.code}</p>
+        <p className="mt-4 text-sm text-muted">Keep this code to change or cancel with Olive. We hold tables for 15 minutes.</p>
+        <button onClick={() => { setDone(null); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="mt-6 font-semibold text-gold underline underline-offset-4">
           Make another booking
         </button>
       </div>
@@ -87,7 +87,7 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
   }
 
   return (
-    <form onSubmit={submit} className="rounded-3xl bg-white p-6 ring-1 ring-stone-200 sm:p-8">
+    <form onSubmit={submit} className="rounded-[28px] border border-line bg-surface p-6 shadow-xl shadow-black/5 sm:p-9">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium">
           Date
@@ -105,7 +105,7 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
       <fieldset className="mt-5">
         <legend className="text-sm font-medium">Time</legend>
         {loadingSlots ? (
-          <p className="mt-2 text-sm text-stone-500">Checking tables…</p>
+          <p className="mt-2 text-sm text-muted">Checking tables…</p>
         ) : slots.length ? (
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
             {slots.map((s) => (
@@ -114,14 +114,14 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
                 key={s.time}
                 onClick={() => setTime(s.time)}
                 aria-pressed={time === s.time}
-                className={`rounded-xl border px-2 py-2 text-sm font-medium transition ${time === s.time ? "border-olive-700 bg-olive-700 text-white" : "border-stone-300 hover:border-olive-600"}`}
+                className={`rounded-xl border px-2 py-2 text-sm font-medium transition ${time === s.time ? "border-primary bg-primary text-primary-fg" : "border-line hover:border-gold"}`}
               >
                 {s.label}
               </button>
             ))}
           </div>
         ) : (
-          <p className="mt-2 rounded-xl bg-sand px-4 py-3 text-sm text-stone-700">
+          <p className="mt-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-fg">
             {reason ?? "No times available."} {party > maxParty && <>Call <span className="font-semibold">{phone}</span>.</>}
           </p>
         )}
@@ -137,11 +137,11 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
           <input required type="tel" autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={`${input} mt-1`} />
         </label>
         <label className="text-sm font-medium">
-          Email <span className="font-normal text-stone-400">(optional)</span>
+          Email <span className="font-normal text-muted">(optional)</span>
           <input type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={`${input} mt-1`} />
         </label>
         <label className="text-sm font-medium">
-          Occasion <span className="font-normal text-stone-400">(optional)</span>
+          Occasion <span className="font-normal text-muted">(optional)</span>
           <select value={form.occasion} onChange={(e) => setForm({ ...form, occasion: e.target.value })} className={`${input} mt-1`}>
             <option value="">None</option>
             <option>Birthday</option>
@@ -152,13 +152,13 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
         </label>
       </div>
       <label className="mt-4 block text-sm font-medium">
-        Notes <span className="font-normal text-stone-400">(allergies, high chair, patio)</span>
+        Notes <span className="font-normal text-muted">(allergies, high chair, patio)</span>
         <textarea rows={2} maxLength={300} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={`${input} mt-1`} />
       </label>
 
-      {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{error}</p>}
 
-      <button type="submit" disabled={submitting || !time || party > maxParty} className="mt-6 w-full rounded-2xl bg-ember-500 py-3.5 font-semibold text-white hover:bg-ember-600 disabled:opacity-40">
+      <button type="submit" disabled={submitting || !time || party > maxParty} className="mt-6 w-full rounded-full bg-primary py-4 text-xs font-semibold uppercase tracking-[0.2em] text-primary-fg transition hover:opacity-90 disabled:opacity-40">
         {submitting ? "Booking…" : "Confirm reservation"}
       </button>
     </form>

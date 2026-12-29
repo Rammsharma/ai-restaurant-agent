@@ -1,9 +1,14 @@
 @import "tailwindcss";
 
+/* Dark mode follows a .dark class on the site wrapper (set before paint from the
+   saved choice or the system setting), so the owner dashboard is unaffected. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-display: var(--font-cormorant), ui-serif, Georgia, serif;
 
+  /* Fixed brand colors (also used by the owner dashboard) */
   --color-cream: #faf6ef;
   --color-sand: #f1e9dc;
   --color-ink: #1f1a17;
@@ -16,6 +21,52 @@
   --color-ember-400: #f08a4b;
   --color-ember-500: #e2703a;
   --color-ember-600: #c75a26;
+  --color-gold-300: #e3c891;
+  --color-gold-400: #cfae74;
+  --color-gold-500: #b8955a;
+  --color-gold-600: #9a7a44;
+}
+
+/* Theme-aware colors for the public site: bg-bg, bg-surface, text-fg, text-muted, border-line, text-gold, bg-primary… */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-gold: var(--gold);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+}
+
+.site {
+  --bg: #f7f2e9;
+  --surface: #fffcf7;
+  --surface-2: #efe6d7;
+  --fg: #1b1814;
+  --muted: #6e665a;
+  --line: #e2d7c5;
+  --gold: #9a7a44;
+  --primary: #1f241a;
+  --primary-fg: #f7f2e9;
+  background: var(--bg);
+  color: var(--fg);
+  color-scheme: light;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.site.dark {
+  --bg: #0e0d0b;
+  --surface: #171511;
+  --surface-2: #211e18;
+  --fg: #efe8dc;
+  --muted: #a69d8e;
+  --line: #2e2a22;
+  --gold: #d4b47c;
+  --primary: #d4b47c;
+  --primary-fg: #14120e;
+  color-scheme: dark;
 }
 
 html {
@@ -27,12 +78,58 @@ body {
   color: var(--color-ink);
 }
 
-/* Warm "fire glow" used behind the hero */
-.ember-glow {
+/* Thin gold rule used beside section eyebrows */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.eyebrow::before {
+  content: "";
+  width: 2.25rem;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+/* Photo overlays */
+.hero-shade {
   background:
-    radial-gradient(60% 80% at 85% 20%, rgb(226 112 58 / 0.35), transparent 60%),
-    radial-gradient(50% 60% at 10% 90%, rgb(91 107 47 / 0.35), transparent 60%),
-    linear-gradient(160deg, #2b3218 0%, #1f1a17 70%);
+    linear-gradient(180deg, rgb(10 9 7 / 0.55) 0%, rgb(10 9 7 / 0.25) 35%, rgb(10 9 7 / 0.85) 100%),
+    linear-gradient(90deg, rgb(10 9 7 / 0.7) 0%, transparent 65%);
+}
+.card-shade {
+  background: linear-gradient(180deg, transparent 35%, rgb(10 9 7 / 0.85) 100%);
+}
+
+/* Announcement bar marquee */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquee {
+  animation: marquee 40s linear infinite;
+}
+.marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.rise { animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.rise-2 { animation-delay: 0.15s; }
+.rise-3 { animation-delay: 0.3s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee, .rise { animation: none; }
+  html { scroll-behavior: auto; }
 }
 
 @keyframes blink {

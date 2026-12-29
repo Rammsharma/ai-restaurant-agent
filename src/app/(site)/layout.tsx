@@ -1,69 +1,96 @@
 import Link from "next/link";
 import ChatWidget from "@/components/ChatWidget";
+import OfferBar from "@/components/OfferBar";
+import ThemeToggle from "@/components/ThemeToggle";
 import Tracker from "@/components/Tracker";
 import { CallLink, DirectionsLink, ReserveLink } from "@/components/Actions";
 import { RESTAURANT, fullAddress, hoursSummary } from "@/lib/restaurant";
 import { ldJson, restaurantJsonLd } from "@/lib/schema";
+import { SITE_ID, THEME_INIT } from "@/lib/theme";
+
+const NAV = [
+  { href: "/menu", label: "Menu" },
+  { href: "/#offers", label: "Offers" },
+  { href: "/#spaces", label: "Experience" },
+  { href: "/#visit", label: "Visit" },
+];
 
 export default function SiteLayout({ children }: LayoutProps<"/">) {
   return (
-    <>
+    <div id={SITE_ID} className="site min-h-screen font-sans" suppressHydrationWarning>
+      <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(restaurantJsonLd()) }} />
       <Tracker />
 
-      <div className="bg-ink px-4 py-1.5 text-center text-xs text-stone-300">
-        Portfolio demo of an AI restaurant host. {RESTAURANT.name} is fictional and bookings aren&apos;t real.
-      </div>
+      <OfferBar />
 
-      <header className="sticky top-0 z-40 border-b border-stone-200/70 bg-cream/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3">
-          <Link href="/" className="font-display text-2xl font-semibold tracking-tight text-olive-900">
-            Olive <span className="text-ember-500">&amp;</span> Ember
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-bg/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 lg:px-8">
+          <Link href="/" className="group flex shrink-0 items-baseline gap-1 font-display text-[24px] leading-none font-semibold tracking-tight sm:text-[28px]">
+            Olive <span className="font-normal italic text-gold">&amp;</span> Ember
           </Link>
-          <nav className="flex items-center gap-1 text-sm font-medium sm:gap-2">
-            <Link href="/menu" className="rounded-full px-3 py-2 hover:bg-sand">Menu</Link>
-            <Link href="/#visit" className="hidden rounded-full px-3 py-2 hover:bg-sand sm:block">Visit</Link>
-            <Link href="/#faq" className="hidden rounded-full px-3 py-2 hover:bg-sand sm:block">FAQ</Link>
-            <ReserveLink className="rounded-full bg-olive-800 px-4 py-2 text-white hover:bg-olive-900">Reserve</ReserveLink>
+          <nav className="hidden items-center gap-8 text-[13px] font-medium tracking-[0.14em] uppercase md:flex">
+            {NAV.map((n) => (
+              <Link key={n.href} href={n.href} className="text-muted transition hover:text-fg">
+                {n.label}
+              </Link>
+            ))}
           </nav>
+          <div className="flex items-center gap-2">
+            <Link href="/menu" className="hidden px-2 text-[13px] font-medium tracking-[0.14em] text-muted uppercase min-[430px]:block md:hidden">Menu</Link>
+            <ThemeToggle className="text-fg" />
+            <ReserveLink className="rounded-full bg-primary px-4 py-2.5 text-[12px] font-semibold tracking-[0.12em] text-primary-fg uppercase transition hover:opacity-90 sm:px-5 sm:text-[13px]">
+              Reserve
+            </ReserveLink>
+          </div>
         </div>
       </header>
 
       <main>{children}</main>
 
-      <footer className="mt-24 bg-olive-900 text-olive-100">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:grid-cols-3">
+      <footer className="mt-28 bg-[#0e0d0b] text-[#d9cfbe]">
+        <div className="mx-auto grid max-w-7xl gap-12 px-5 py-16 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1.4fr] lg:px-8">
           <div>
-            <p className="font-display text-2xl text-white">Olive &amp; Ember</p>
-            <p className="mt-2 text-sm text-olive-100/80">{RESTAURANT.tagline}.</p>
-          </div>
-          <div className="text-sm">
-            <p className="font-semibold text-white">Visit</p>
-            <p className="mt-2">{fullAddress()}</p>
-            <DirectionsLink query={`${RESTAURANT.name} ${fullAddress()}`} className="mt-1 inline-block underline underline-offset-4">Get directions</DirectionsLink>
-            <p className="mt-3">
-              <CallLink phone={RESTAURANT.phone} e164={RESTAURANT.phoneE164} className="underline underline-offset-4" />
+            <p className="font-display text-4xl text-white">
+              Olive <span className="italic text-gold-400">&amp;</span> Ember
             </p>
+            <p className="mt-3 max-w-xs text-sm leading-relaxed text-[#a69d8e]">{RESTAURANT.tagline}. Cooking over oak and olive wood since 2019.</p>
+            <ReserveLink className="mt-6 inline-block rounded-full border border-gold-400/60 px-6 py-2.5 text-xs font-semibold tracking-[0.2em] text-gold-300 uppercase transition hover:bg-gold-400 hover:text-[#14120e]">
+              Book a table
+            </ReserveLink>
           </div>
           <div className="text-sm">
-            <p className="font-semibold text-white">Hours</p>
-            <ul className="mt-2 space-y-1">
+            <p className="text-xs font-semibold tracking-[0.25em] text-gold-400 uppercase">Visit</p>
+            <p className="mt-4 leading-relaxed">{fullAddress()}</p>
+            <DirectionsLink query={`${RESTAURANT.name} ${fullAddress()}`} className="mt-2 inline-block underline decoration-white/30 underline-offset-4 hover:decoration-gold-400">
+              Get directions
+            </DirectionsLink>
+            <p className="mt-3">
+              <CallLink phone={RESTAURANT.phone} e164={RESTAURANT.phoneE164} className="underline decoration-white/30 underline-offset-4 hover:decoration-gold-400" />
+            </p>
+            <p className="mt-1 text-[#a69d8e]">{RESTAURANT.email}</p>
+          </div>
+          <div className="text-sm">
+            <p className="text-xs font-semibold tracking-[0.25em] text-gold-400 uppercase">Hours</p>
+            <ul className="mt-4 space-y-1.5">
               {hoursSummary().map((h) => (
-                <li key={h.day} className="flex gap-3">
-                  <span className="w-24 shrink-0 text-olive-100/70">{h.day}</span>
-                  <span>{h.text}</span>
+                <li key={h.day} className="grid grid-cols-[6.5rem_1fr] gap-3">
+                  <span className="text-[#a69d8e]">{h.day}</span>
+                  <span className={h.text === "Closed" ? "text-[#a69d8e]" : ""}>{h.text}</span>
                 </li>
               ))}
             </ul>
           </div>
         </div>
-        <div className="border-t border-white/10 px-5 py-4 text-center text-xs text-olive-100/60">
+        <div className="border-t border-white/10 px-5 py-5 text-center text-xs leading-relaxed text-[#8a8174]">
+          Portfolio demo of an AI restaurant host. {RESTAURANT.name} is fictional and bookings aren&apos;t real. Photos from Unsplash.
+          <br />
           Built by Ram Kumar S. · Next.js, Gemini and MongoDB on free tiers ·{" "}
-          <Link href="/admin" className="underline underline-offset-2">Owner dashboard</Link>
+          <Link href="/admin" className="underline underline-offset-2 hover:text-gold-300">Owner dashboard</Link>
         </div>
       </footer>
 
       <ChatWidget />
-    </>
+    </div>
   );
 }

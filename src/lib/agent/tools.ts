@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { availability, checkDate } from "../availability";
-import { MENU, POLICIES, RESERVATION_RULES, RESTAURANT, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
+import { availability, checkDate, restaurantNow } from "../availability";
+import { MENU, POLICIES, RESERVATION_RULES, RESTAURANT, activeOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
 import { cancelReservation, createReservation, findOwnReservation, publicView, rescheduleReservation, type Ctx, type PublicReservation } from "../reservations";
 import { insertHandoff, logEvent, newId } from "../store";
 
@@ -11,7 +11,7 @@ import { insertHandoff, logEvent, newId } from "../store";
 
 const DIETARY = ["vegetarian", "vegan", "gluten-free", "dairy-free"] as const;
 const ALLERGENS = ["dairy", "gluten", "nuts", "sesame", "eggs", "fish", "shellfish", "soy"] as const;
-const TOPICS = ["hours", "location_parking", "contact", "reservations_policy", "large_groups_private_events", "kids_dogs_accessibility", "happy_hour", "allergies", "payment_corkage", "takeout", "about"] as const;
+const TOPICS = ["hours", "location_parking", "contact", "reservations_policy", "large_groups_private_events", "kids_dogs_accessibility", "happy_hour", "allergies", "payment_corkage", "takeout", "about", "offers_events"] as const;
 
 export const toolDeclarations = [
   {
@@ -153,6 +153,10 @@ function info(topic: (typeof TOPICS)[number]): Record<string, unknown> {
       return { payment: POLICIES.payment, corkage: POLICIES.corkage, gift_cards: POLICIES.giftCards };
     case "takeout":
       return { takeout: POLICIES.takeout, phone: RESTAURANT.phone };
+    case "offers_events": {
+      const today = restaurantNow().date;
+      return { offers: activeOffers(today).map((o) => ({ title: o.title, when: o.when, detail: o.detail })), note: "Book offers like any reservation; mention the offer in notes." };
+    }
     case "about":
       return { name: RESTAURANT.name, description: RESTAURANT.description, cuisine: RESTAURANT.cuisine, price_range: RESTAURANT.priceRange };
   }

@@ -142,6 +142,61 @@ export const MENU: MenuItem[] = [
   { id: "assyrtiko", name: "Assyrtiko (glass)", category: "Drinks", price: 13, description: "Crisp Greek white wine from Santorini.", dietary: ["vegan", "vegetarian", "gluten-free", "dairy-free"], allergens: [] },
 ];
 
+export interface Offer {
+  id: string;
+  title: string;
+  when: string;
+  detail: string;
+  image: string;
+  /** Short line for the announcement bar. */
+  banner: string;
+  /** Last day the offer runs (restaurant local date). Leave out for ongoing offers. */
+  endsOn?: string;
+}
+
+// Offers shown on the site and known to the AI host (get_restaurant_info, topic "offers_events").
+export const OFFERS: Offer[] = [
+  {
+    id: "new-years-eve",
+    title: "New Year's Eve by the Fire",
+    when: "Thursday, December 31 · 5 to 10 pm",
+    detail: "A five-course tasting menu from the wood fire with a glass of Champagne. $95 per guest, wine pairing +$45. Reservations required.",
+    image: "/images/nye.jpg",
+    banner: "New Year's Eve tasting menu, 5 courses with Champagne, $95. Tables are going fast.",
+    endsOn: "2026-12-31",
+  },
+  {
+    id: "golden-hour",
+    title: "Golden Hour",
+    when: "Tuesday to Friday · 5 to 6:30 pm",
+    detail: "Half-price wood-fired flatbreads and $8 house wine at the bar and on the patio.",
+    image: "/images/happyhour.jpg",
+    banner: "Golden Hour, Tue to Fri 5 to 6:30 pm: half-price flatbreads and $8 house wine.",
+  },
+  {
+    id: "sunday-brunch",
+    title: "Sunday Brunch",
+    when: "Sundays · 10:30 am to 3 pm",
+    detail: "Bottomless mimosas for $22 with any brunch main. Dogs welcome on the patio.",
+    image: "/images/brunch.jpg",
+    banner: "Sunday Brunch: bottomless mimosas $22 with any brunch main.",
+  },
+  {
+    id: "date-night",
+    title: "Date Night Tuesday",
+    when: "Tuesdays · from 5 pm",
+    detail: "Three courses for two with a bottle of house wine, $89 for the table.",
+    image: "/images/dining.jpg",
+    banner: "Date Night Tuesday: three courses for two with a bottle of wine, $89.",
+  },
+];
+
+/** Offers still running on the given date (YYYY-MM-DD). */
+export const activeOffers = (today?: string | null) => OFFERS.filter((o) => !o.endsOn || !today || today <= o.endsOn);
+
+/** Every menu item has a matching photo in /public/images. */
+export const menuImage = (id: string) => `/images/${id}.jpg`;
+
 export const FAQS: { q: string; a: string }[] = [
   { q: "Do I need a reservation?", a: POLICIES.reservations + " " + POLICIES.walkIns },
   { q: "Do you have vegan and gluten-free options?", a: "Yes. Every dish is labeled. Vegan favorites include the Falafel Bowl, Smoky Baba Ganoush and Ember-Roasted Cauliflower, and all flatbreads come on a gluten-free crust for $3." },

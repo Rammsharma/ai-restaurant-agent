@@ -60,13 +60,13 @@ function RichText({ text }: { text: string }) {
 function ReservationCard({ r }: { r: Reservation }) {
   const cancelled = r.status === "cancelled";
   return (
-    <div className={`mt-2 rounded-xl border p-3 text-sm ${cancelled ? "border-stone-300 bg-stone-50" : "border-olive-100 bg-olive-50"}`}>
-      <p className={`text-xs font-semibold uppercase tracking-wide ${cancelled ? "text-stone-500" : "text-olive-700"}`}>
+    <div className={`mt-2 rounded-xl border p-3 text-sm ${cancelled ? "border-line bg-surface-2" : "border-gold/40 bg-surface-2"}`}>
+      <p className={`text-xs font-semibold uppercase tracking-wide ${cancelled ? "text-muted" : "text-gold"}`}>
         {cancelled ? "Reservation cancelled" : "Reservation confirmed"}
       </p>
       <p className="mt-1 font-semibold">{r.dateLabel} · {r.timeLabel}</p>
-      <p className="text-stone-600">{r.partySize} {r.partySize === 1 ? "guest" : "guests"} · {r.name}</p>
-      <p className="mt-1 font-mono text-xs text-stone-500">Code {r.code}</p>
+      <p className="text-muted">{r.partySize} {r.partySize === 1 ? "guest" : "guests"} · {r.name}</p>
+      <p className="mt-1 font-mono text-xs text-muted">Code {r.code}</p>
     </div>
   );
 }
@@ -154,41 +154,41 @@ export default function ChatWidget() {
       {open && (
         <section
           aria-label="Chat with Olive, our virtual host"
-          className="fixed inset-x-3 bottom-24 z-50 flex max-h-[min(640px,calc(100dvh-8rem))] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl sm:inset-x-auto sm:right-6 sm:w-[400px]"
+          className="fixed inset-x-3 bottom-24 z-50 flex max-h-[min(640px,calc(100dvh-8rem))] flex-col overflow-hidden rounded-[28px] border border-line bg-surface text-fg shadow-2xl shadow-black/30 sm:inset-x-auto sm:right-6 sm:w-[410px]"
         >
-          <header className="flex items-center gap-3 bg-olive-800 px-4 py-3 text-white">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-ember-500 font-display text-lg">O</span>
+          <header className="flex items-center gap-3 bg-[#0e0d0b] px-4 py-3.5 text-[#efe8dc]">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-gold-400 font-display text-xl text-[#14120e]">O</span>
             <div className="flex-1">
               <p className="font-semibold leading-tight">Olive · Virtual host</p>
-              <p className="text-xs text-olive-100">Answers instantly · Books tables 24/7</p>
+              <p className="flex items-center gap-1.5 text-xs text-[#a69d8e]"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Online · Books tables 24/7</p>
             </div>
-            <button onClick={reset} className="rounded-full px-2 py-1 text-xs text-olive-100 hover:bg-white/10" aria-label="Start a new conversation">New chat</button>
+            <button onClick={reset} className="rounded-full px-2 py-1 text-xs text-[#a69d8e] hover:bg-white/10 hover:text-white" aria-label="Start a new conversation">New chat</button>
             <button onClick={() => setOpen(false)} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10" aria-label="Close chat">✕</button>
           </header>
 
-          <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto bg-cream px-4 py-4 text-[15px] leading-relaxed" aria-live="polite">
+          <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto bg-bg px-4 py-4 text-[15px] leading-relaxed" aria-live="polite">
             {messages.map((m, i) => (
               <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
-                <div className={m.role === "user" ? "max-w-[85%] rounded-2xl rounded-br-md bg-olive-700 px-3.5 py-2 text-white" : "max-w-[90%] rounded-2xl rounded-bl-md bg-white px-3.5 py-2 shadow-sm ring-1 ring-stone-200"}>
+                <div className={m.role === "user" ? "max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-primary-fg" : "max-w-[90%] rounded-2xl rounded-bl-md border border-line bg-surface px-3.5 py-2"}>
                   {m.role === "assistant" ? <RichText text={m.content} /> : m.content}
                   {m.reservation && <ReservationCard r={m.reservation} />}
-                  {m.handoff && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">Passed to our team</p>}
+                  {m.handoff && <p className="mt-2 rounded-lg bg-amber-500/15 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">Passed to our team</p>}
                 </div>
               </div>
             ))}
             {busy && (
               <div className="flex justify-start">
-                <div className="flex gap-1 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-stone-200" aria-label="Olive is typing">
-                  <span className="typing-dot h-2 w-2 rounded-full bg-stone-400" />
-                  <span className="typing-dot h-2 w-2 rounded-full bg-stone-400" />
-                  <span className="typing-dot h-2 w-2 rounded-full bg-stone-400" />
+                <div className="flex gap-1 rounded-2xl border border-line bg-surface px-4 py-3" aria-label="Olive is typing">
+                  <span className="typing-dot h-2 w-2 rounded-full bg-gold" />
+                  <span className="typing-dot h-2 w-2 rounded-full bg-gold" />
+                  <span className="typing-dot h-2 w-2 rounded-full bg-gold" />
                 </div>
               </div>
             )}
             {messages.length === 1 && !busy && (
               <div className="flex flex-wrap gap-2 pt-1">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} onClick={() => send(s)} className="rounded-full border border-olive-100 bg-white px-3 py-1.5 text-sm text-olive-800 hover:bg-olive-50">
+                  <button key={s} onClick={() => send(s)} className="rounded-full border border-gold/40 bg-surface px-3 py-1.5 text-sm text-fg transition hover:border-gold hover:bg-surface-2">
                     {s}
                   </button>
                 ))}
@@ -201,7 +201,7 @@ export default function ChatWidget() {
               e.preventDefault();
               void send(input);
             }}
-            className="flex items-end gap-2 border-t border-stone-200 bg-white p-3"
+            className="flex items-end gap-2 border-t border-line bg-surface p-3"
           >
             <label htmlFor="chat-input" className="sr-only">Message</label>
             <textarea
@@ -218,23 +218,23 @@ export default function ChatWidget() {
                 }
               }}
               placeholder="Ask about the menu or book a table…"
-              className="max-h-28 flex-1 resize-none rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-[15px] outline-none focus:border-olive-600 focus:bg-white"
+              className="max-h-28 flex-1 resize-none rounded-2xl border border-line bg-bg px-3.5 py-2.5 text-[15px] text-fg outline-none placeholder:text-muted focus:border-gold"
             />
-            <button type="submit" disabled={busy || !input.trim()} className="h-11 rounded-2xl bg-ember-500 px-4 font-semibold text-white transition hover:bg-ember-600 disabled:opacity-40">
+            <button type="submit" disabled={busy || !input.trim()} className="h-11 rounded-2xl bg-primary px-4 font-semibold text-primary-fg transition hover:opacity-90 disabled:opacity-40">
               Send
             </button>
           </form>
-          <p className="bg-white px-4 pb-2 text-center text-[11px] text-stone-400">AI assistant. Demo restaurant: bookings aren&apos;t real.</p>
+          <p className="bg-surface px-4 pb-2 text-center text-[11px] text-muted">AI assistant. Demo restaurant: bookings aren&apos;t real.</p>
         </section>
       )}
 
       <button
         onClick={toggle}
-        className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-ember-500 py-3 pl-3 pr-5 font-semibold text-white shadow-xl transition hover:bg-ember-600 sm:right-6"
+        className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-[#0e0d0b] py-2.5 pl-2.5 pr-5 text-sm font-semibold tracking-wide text-[#efe8dc] shadow-2xl shadow-black/30 ring-1 ring-gold-400/40 transition hover:ring-gold-400 sm:right-6"
         aria-expanded={open}
         aria-label={open ? "Close chat" : "Chat with Olive"}
       >
-        <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">{open ? "✕" : "💬"}</span>
+        <span className="grid h-9 w-9 place-items-center rounded-full bg-gold-400 font-display text-lg text-[#14120e]">{open ? "✕" : "O"}</span>
         {open ? "Close" : "Ask Olive"}
       </button>
     </>

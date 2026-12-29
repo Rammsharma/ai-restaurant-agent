@@ -1,4 +1,4 @@
-import { FAQS, MENU, POLICIES, RESTAURANT, fullAddress, hoursSummary } from "@/lib/restaurant";
+import { FAQS, MENU, OFFERS, POLICIES, RESTAURANT, fullAddress, hoursSummary } from "@/lib/restaurant";
 
 // A plain-text summary for AI assistants (the llms.txt convention), generated from
 // the same data as the website so it never goes out of date.
@@ -34,6 +34,9 @@ ${hoursSummary().map((h) => `- ${h.day}: ${h.text}`).join("\n")}
 - Happy hour: ${POLICIES.happyHour}
 - Groups and private dining: ${POLICIES.largeParties}
 - Allergies: ${POLICIES.allergies}
+
+## Offers
+${OFFERS.map((o) => `- ${o.title} (${o.when}): ${o.detail}`).join("\n")}
 
 ## Menu highlights
 ${menu}

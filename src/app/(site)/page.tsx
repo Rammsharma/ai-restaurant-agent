@@ -1,9 +1,26 @@
+import Image from "next/image";
 import Link from "next/link";
 import { AskOliveButton, CallLink, DirectionsLink, ReserveLink } from "@/components/Actions";
-import { FAQS, MENU, POLICIES, RESTAURANT, fullAddress, hoursSummary } from "@/lib/restaurant";
+import OfferCards from "@/components/OfferCards";
+import { FAQS, MENU, POLICIES, RESTAURANT, fullAddress, hoursSummary, menuImage } from "@/lib/restaurant";
 import { faqJsonLd, ldJson } from "@/lib/schema";
 
-const favorites = MENU.filter((m) => m.popular).slice(0, 4);
+const SIGNATURE_IDS = ["whipped-feta", "octopus", "spicy-lamb", "branzino", "lamb-shoulder", "baklava"];
+const signature = SIGNATURE_IDS.map((id) => MENU.find((m) => m.id === id)!).filter(Boolean);
+
+const SPACES = [
+  { image: "/images/interior.jpg", title: "The Dining Room", text: "Velvet banquettes, low amber light and a view of the open hearth." },
+  { image: "/images/lounge.jpg", title: "The Olive Room", text: "Private dining for up to 30, for birthdays, rehearsal dinners and team nights." },
+  { image: "/images/patio.jpg", title: "The Patio", text: "String lights, heaters in winter and a water bowl for every dog." },
+  { image: "/images/bar.jpg", title: "The Bar", text: "Smoked cocktails, Greek wines and Golden Hour from 5 pm." },
+];
+
+const FACTS = [
+  ["Since 2019", "East Austin"],
+  ["Oak & olive wood", "Every dish touches the fire"],
+  ["64 seats", "Plus a dog-friendly patio"],
+  ["6 days a week", "Brunch, lunch & dinner"],
+];
 
 export default function Home() {
   return (
@@ -11,125 +28,243 @@ export default function Home() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(faqJsonLd()) }} />
 
       {/* Hero */}
-      <section className="ember-glow text-white">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 sm:py-28 lg:grid-cols-[1.3fr_1fr] lg:items-center">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-ember-400">East Austin · Since 2019</p>
-            <h1 className="mt-4 font-display text-5xl leading-[1.05] font-semibold sm:text-6xl">
-              Mediterranean, <br className="hidden sm:block" />cooked over fire.
-            </h1>
-            <p className="mt-5 max-w-xl text-lg text-stone-200">
-              Mezze, wood-fired flatbreads, whole grilled fish and eight-hour lamb. A dog-friendly patio, Sunday brunch, and a table waiting for you.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <ReserveLink className="rounded-full bg-ember-500 px-6 py-3 font-semibold hover:bg-ember-600">Book a table</ReserveLink>
-              <AskOliveButton className="rounded-full border border-white/30 px-6 py-3 font-semibold hover:bg-white/10">Ask our AI host</AskOliveButton>
-            </div>
-          </div>
-
-          {/* Chat preview card */}
-          <div className="rounded-3xl bg-white/95 p-5 text-ink shadow-2xl ring-1 ring-white/20">
-            <p className="text-xs font-semibold uppercase tracking-wide text-olive-700">Olive · Virtual host</p>
-            <div className="mt-3 space-y-2 text-[15px]">
-              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-olive-700 px-3 py-2 text-white">Table for 4 Saturday around 7? One of us is vegan.</p>
-              <p className="w-fit max-w-[90%] rounded-2xl rounded-bl-md bg-sand px-3 py-2">7:00 pm is free for 4 on Saturday. For vegan guests I&apos;d suggest the Falafel Bowl and Ember-Roasted Cauliflower. Shall I book it?</p>
-            </div>
-            <AskOliveButton prefill="Table for 4 on Saturday around 7pm" className="mt-4 w-full rounded-2xl bg-olive-800 py-3 font-semibold text-white hover:bg-olive-900">
-              Try it yourself
+      <section className="relative isolate -mt-px flex min-h-[calc(100svh-7rem)] items-end overflow-hidden text-white">
+        <Image src="/images/hero.jpg" alt="The candlelit dining room at Olive & Ember" fill priority sizes="100vw" className="-z-20 object-cover" />
+        <div className="hero-shade absolute inset-0 -z-10" />
+        <div className="mx-auto w-full max-w-7xl px-5 pt-32 pb-16 lg:px-8 lg:pb-24">
+          <p className="eyebrow rise !text-gold-300">East Austin · Est. 2019</p>
+          <h1 className="rise rise-2 mt-6 max-w-4xl font-display text-[clamp(3.2rem,8vw,7.5rem)] leading-[0.95] font-medium tracking-tight">
+            Mediterranean,
+            <br />
+            <span className="italic text-gold-300">cooked over fire.</span>
+          </h1>
+          <p className="rise rise-3 mt-6 max-w-xl text-lg leading-relaxed text-white/80">
+            Mezze, wood-fired flatbreads, whole grilled fish and eight-hour lamb, served by candlelight in the heart of East Austin.
+          </p>
+          <div className="rise rise-3 mt-10 flex flex-wrap items-center gap-4">
+            <ReserveLink className="rounded-full bg-gold-400 px-8 py-4 text-xs font-semibold tracking-[0.2em] text-[#14120e] uppercase transition hover:bg-gold-300">
+              Reserve a table
+            </ReserveLink>
+            <Link href="/menu" className="rounded-full border border-white/40 px-8 py-4 text-xs font-semibold tracking-[0.2em] uppercase backdrop-blur-sm transition hover:bg-white/10">
+              View the menu
+            </Link>
+            <AskOliveButton className="group flex items-center gap-3 px-2 py-2 text-sm text-white/85 hover:text-white">
+              <span className="relative grid h-10 w-10 place-items-center rounded-full bg-white/10 ring-1 ring-white/30 backdrop-blur">
+                <span className="absolute inset-0 animate-ping rounded-full ring-1 ring-gold-300/40" />
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" strokeLinejoin="round" /></svg>
+              </span>
+              Ask Olive, our AI host
             </AskOliveButton>
-            <p className="mt-2 text-center text-xs text-stone-500">Answers menu questions and books tables 24/7</p>
           </div>
         </div>
       </section>
 
-      {/* Favorites */}
-      <section className="mx-auto max-w-6xl px-5 py-20">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-widest text-ember-600">Guest favorites</p>
-            <h2 className="mt-2 font-display text-4xl font-semibold text-olive-900">From the fire</h2>
-          </div>
-          <Link href="/menu" className="shrink-0 font-semibold text-olive-700 underline underline-offset-4">Full menu</Link>
-        </div>
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {favorites.map((m) => (
-            <article key={m.id} className="rounded-3xl bg-white p-6 ring-1 ring-stone-200">
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">{m.category}</p>
-              <h3 className="mt-2 font-display text-xl font-semibold">{m.name}</h3>
-              <p className="mt-2 text-sm text-stone-600">{m.description}</p>
-              <p className="mt-4 font-semibold text-olive-700">${m.price}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {/* AI host features */}
-      <section className="bg-sand">
-        <div className="mx-auto grid max-w-6xl gap-6 px-5 py-16 sm:grid-cols-3">
-          {[
-            ["Ask anything", "Allergens, vegan options, parking, dogs, happy hour. Olive answers from our real menu and policies, and never guesses."],
-            ["Book in the chat", "Checks live availability, confirms the details with you, and sends your reservation code in seconds."],
-            ["Change of plans?", "Reschedule or cancel with your code, or ask for a person. Big groups go straight to our events team."],
-          ].map(([t, d]) => (
-            <div key={t} className="rounded-3xl bg-cream p-6">
-              <h3 className="font-display text-xl font-semibold text-olive-900">{t}</h3>
-              <p className="mt-2 text-sm text-stone-600">{d}</p>
+      {/* Facts strip */}
+      <section className="border-b border-line">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 px-5 lg:grid-cols-4 lg:px-8">
+          {FACTS.map(([a, b], i) => (
+            <div key={a} className={`py-8 ${i % 2 ? "pl-6" : "pr-6"} lg:px-8 ${i > 0 ? "lg:border-l lg:border-line" : "lg:pl-0"}`}>
+              <p className="font-display text-2xl font-medium">{a}</p>
+              <p className="mt-1 text-sm text-muted">{b}</p>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Offers */}
+      <section id="offers" className="mx-auto max-w-7xl scroll-mt-28 px-5 py-24 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <p className="eyebrow">Offers &amp; occasions</p>
+            <h2 className="mt-4 font-display text-5xl leading-tight font-medium sm:text-6xl">This season at the hearth</h2>
+          </div>
+          <AskOliveButton prefill="What offers do you have this week?" className="text-sm font-medium text-gold underline decoration-gold/40 underline-offset-[6px] hover:decoration-gold">
+            Ask Olive what&apos;s on this week →
+          </AskOliveButton>
+        </div>
+        <OfferCards />
+      </section>
+
+      {/* Signature dishes */}
+      <section className="bg-surface-2/60 py-24">
+        <div className="mx-auto max-w-7xl px-5 lg:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <div>
+              <p className="eyebrow">Signature dishes</p>
+              <h2 className="mt-4 font-display text-5xl leading-tight font-medium sm:text-6xl">From the fire</h2>
+            </div>
+            <Link href="/menu" className="rounded-full border border-fg/20 px-6 py-3 text-xs font-semibold tracking-[0.2em] uppercase transition hover:border-fg/60">
+              Full menu
+            </Link>
+          </div>
+          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {signature.map((m) => (
+              <article key={m.id} className="group">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-[24px]">
+                  <Image src={menuImage(m.id)} alt={m.name} fill sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" className="object-cover transition duration-[1.2s] group-hover:scale-[1.06]" />
+                  <span className="absolute top-4 left-4 rounded-full bg-black/45 px-3 py-1 text-[11px] font-medium tracking-[0.18em] text-white uppercase backdrop-blur">{m.category}</span>
+                </div>
+                <div className="mt-5 flex items-baseline justify-between gap-4">
+                  <h3 className="font-display text-[28px] leading-tight font-medium">{m.name}</h3>
+                  <p className="shrink-0 font-display text-2xl text-gold">${m.price}</p>
+                </div>
+                <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{m.description}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Story */}
+      <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-24 lg:grid-cols-2 lg:gap-20 lg:px-8">
+        <div className="relative aspect-[4/5] overflow-hidden rounded-[28px] lg:aspect-[5/6]">
+          <Image src="/images/chef.jpg" alt="Our cooks working the wood-fired oven" fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />
+        </div>
+        <div>
+          <p className="eyebrow">Our kitchen</p>
+          <h2 className="mt-4 font-display text-5xl leading-[1.05] font-medium sm:text-6xl">
+            No gas. No shortcuts.
+            <br />
+            <span className="italic text-gold">Just fire.</span>
+          </h2>
+          <p className="mt-6 text-lg leading-relaxed text-muted">
+            Our hearth burns Texas post oak and olive wood from open to close. Fish is grilled whole, lamb braises for eight hours, and every flatbread blisters at 800 degrees.
+          </p>
+          <p className="mt-4 text-lg leading-relaxed text-muted">
+            The menu follows the Mediterranean: Greek, Levantine and Turkish dishes, built on Texas farms and olive oil we import ourselves.
+          </p>
+          <div className="mt-10 grid grid-cols-3 gap-6 border-t border-line pt-8">
+            {[
+              ["800°", "Oven temperature"],
+              ["8 hrs", "Lamb braise"],
+              ["20+", "Dishes from the fire"],
+            ].map(([n, l]) => (
+              <div key={l}>
+                <p className="font-display text-4xl text-gold">{n}</p>
+                <p className="mt-1 text-sm text-muted">{l}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Spaces */}
+      <section id="spaces" className="scroll-mt-28 bg-[#0e0d0b] py-24 text-[#efe8dc]">
+        <div className="mx-auto max-w-7xl px-5 lg:px-8">
+          <p className="eyebrow !text-gold-400">The experience</p>
+          <h2 className="mt-4 max-w-2xl font-display text-5xl leading-tight font-medium sm:text-6xl">Four rooms, one fire</h2>
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {SPACES.map((s, i) => (
+              <figure key={s.title} className={`group relative self-start overflow-hidden rounded-[24px] ${i % 2 ? "lg:mt-12" : ""}`}>
+                <div className="relative aspect-[3/4]">
+                  <Image src={s.image} alt={s.title} fill sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw" className="object-cover transition duration-[1.4s] group-hover:scale-105" />
+                  <div className="card-shade absolute inset-0" />
+                </div>
+                <figcaption className="absolute inset-x-0 bottom-0 p-6">
+                  <p className="font-display text-2xl text-white">{s.title}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-white/70">{s.text}</p>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* AI host */}
+      <section className="mx-auto max-w-7xl px-5 py-24 lg:px-8">
+        <div className="grid items-center gap-12 overflow-hidden rounded-[32px] border border-line bg-surface p-8 sm:p-12 lg:grid-cols-[1.1fr_1fr] lg:p-16">
+          <div>
+            <p className="eyebrow">Meet Olive</p>
+            <h2 className="mt-4 font-display text-5xl leading-tight font-medium">Your host, awake at 2 am</h2>
+            <p className="mt-5 text-lg leading-relaxed text-muted">
+              Olive is our AI host. She knows every dish and allergen, checks live tables, and books, moves or cancels reservations in seconds. Anything delicate goes straight to our team.
+            </p>
+            <ul className="mt-8 space-y-3 text-[15px]">
+              {["Answers from our real menu and policies, never guesses", "Books, reschedules and cancels with your code", "Speaks your language, English, Español, Hindi and more"].map((t) => (
+                <li key={t} className="flex gap-3">
+                  <span className="mt-1 text-gold">✦</span>
+                  {t}
+                </li>
+              ))}
+            </ul>
+            <AskOliveButton prefill="Table for 2 on Friday around 8pm" className="mt-10 rounded-full bg-primary px-8 py-4 text-xs font-semibold tracking-[0.2em] text-primary-fg uppercase transition hover:opacity-90">
+              Chat with Olive
+            </AskOliveButton>
+          </div>
+          <div className="rounded-[24px] border border-line bg-bg p-5 shadow-2xl shadow-black/10">
+            <div className="flex items-center gap-3 border-b border-line pb-4">
+              <span className="grid h-10 w-10 place-items-center rounded-full bg-gold-400 font-display text-xl text-[#14120e]">O</span>
+              <div>
+                <p className="text-sm font-semibold">Olive</p>
+                <p className="flex items-center gap-1.5 text-xs text-muted"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Online now</p>
+              </div>
+            </div>
+            <div className="space-y-3 pt-4 text-[15px] leading-relaxed">
+              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-primary-fg">Table for 4 Saturday around 7? One of us is vegan.</p>
+              <p className="w-fit max-w-[90%] rounded-2xl rounded-bl-md bg-surface-2 px-4 py-2.5">7:00 pm is free for 4 on Saturday. For vegan guests I&apos;d suggest the Falafel Bowl and the Ember-Roasted Cauliflower. Shall I book it?</p>
+              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-primary-fg">Yes please, Priya, 512 555 0177</p>
+              <div className="w-fit max-w-[90%] rounded-2xl rounded-bl-md border border-gold/40 bg-surface-2 px-4 py-3">
+                <p className="text-[11px] font-semibold tracking-[0.2em] text-gold uppercase">Confirmed</p>
+                <p className="mt-1">Saturday, 7:00 pm · 4 guests</p>
+                <p className="font-mono text-sm text-muted">Code OE-7KQ2M</p>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
       {/* Visit */}
-      <section id="visit" className="mx-auto grid max-w-6xl scroll-mt-24 gap-10 px-5 py-20 lg:grid-cols-2">
+      <section id="visit" className="mx-auto grid max-w-7xl scroll-mt-28 gap-12 px-5 lg:grid-cols-2 lg:px-8">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-widest text-ember-600">Visit us</p>
-          <h2 className="mt-2 font-display text-4xl font-semibold text-olive-900">Hours &amp; location</h2>
-          <p className="mt-4 text-lg">{fullAddress()}</p>
-          <div className="mt-2 flex flex-wrap gap-4 text-sm font-semibold text-olive-700">
-            <DirectionsLink query={`${RESTAURANT.name} ${fullAddress()}`} className="underline underline-offset-4">Get directions</DirectionsLink>
-            <CallLink phone={RESTAURANT.phone} e164={RESTAURANT.phoneE164} className="underline underline-offset-4" />
+          <p className="eyebrow">Visit us</p>
+          <h2 className="mt-4 font-display text-5xl leading-tight font-medium sm:text-6xl">Hours &amp; location</h2>
+          <p className="mt-6 text-lg">{fullAddress()}</p>
+          <div className="mt-3 flex flex-wrap gap-6 text-sm font-medium text-gold">
+            <DirectionsLink query={`${RESTAURANT.name} ${fullAddress()}`} className="underline decoration-gold/40 underline-offset-[6px] hover:decoration-gold">Get directions</DirectionsLink>
+            <CallLink phone={RESTAURANT.phone} e164={RESTAURANT.phoneE164} className="underline decoration-gold/40 underline-offset-[6px] hover:decoration-gold" />
           </div>
-          <ul className="mt-6 divide-y divide-stone-200 rounded-2xl bg-white ring-1 ring-stone-200">
+          <ul className="mt-8 divide-y divide-line border-y border-line">
             {hoursSummary().map((h) => (
-              <li key={h.day} className="flex justify-between gap-4 px-5 py-3 text-sm">
+              <li key={h.day} className="flex justify-between gap-4 py-3.5 text-[15px]">
                 <span className="font-medium">{h.day}</span>
-                <span className={h.text === "Closed" ? "text-stone-400" : "text-stone-700"}>{h.text}</span>
+                <span className={h.text === "Closed" ? "text-muted" : ""}>{h.text}</span>
               </li>
             ))}
           </ul>
         </div>
-        <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:mt-24">
           {[
             ["Parking", POLICIES.parking],
-            ["Happy hour", POLICIES.happyHour],
+            ["Golden Hour", POLICIES.happyHour],
             ["Dogs & kids", `${POLICIES.dogs} ${POLICIES.kids}`],
-            ["Groups & events", POLICIES.largeParties],
+            ["Private dining", POLICIES.largeParties],
           ].map(([t, d]) => (
-            <div key={t} className="rounded-2xl bg-white p-5 ring-1 ring-stone-200">
-              <h3 className="font-semibold text-olive-900">{t}</h3>
-              <p className="mt-1 text-sm text-stone-600">{d}</p>
+            <div key={t} className="rounded-[20px] border border-line bg-surface p-6">
+              <h3 className="font-display text-2xl font-medium">{t}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted">{d}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* FAQ */}
-      <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-5">
-        <h2 className="font-display text-4xl font-semibold text-olive-900">Questions</h2>
-        <div className="mt-6 divide-y divide-stone-200 rounded-2xl bg-white ring-1 ring-stone-200">
+      <section id="faq" className="mx-auto max-w-3xl scroll-mt-28 px-5 pt-24">
+        <p className="eyebrow justify-center">Good to know</p>
+        <h2 className="mt-4 text-center font-display text-5xl font-medium">Questions</h2>
+        <div className="mt-10 divide-y divide-line border-y border-line">
           {FAQS.map((f) => (
-            <details key={f.q} className="group px-5 py-4">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium">
+            <details key={f.q} className="group py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-display text-xl font-medium">
                 {f.q}
-                <span className="text-stone-400 transition group-open:rotate-45">+</span>
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line text-gold transition group-open:rotate-45">+</span>
               </summary>
-              <p className="mt-2 text-sm text-stone-600">{f.a}</p>
+              <p className="mt-3 pr-12 text-[15px] leading-relaxed text-muted">{f.a}</p>
             </details>
           ))}
         </div>
-        <p className="mt-6 text-center text-sm text-stone-600">
+        <p className="mt-8 text-center text-sm text-muted">
           Something else?{" "}
-          <AskOliveButton className="font-semibold text-olive-700 underline underline-offset-4">Ask Olive</AskOliveButton>
+          <AskOliveButton className="font-medium text-gold underline decoration-gold/40 underline-offset-4">Ask Olive</AskOliveButton>
         </p>
       </section>
     </>
