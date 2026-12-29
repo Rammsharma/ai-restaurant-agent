@@ -1,8 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import { availability, checkDate, restaurantNow } from "../availability";
-import { MENU, POLICIES, RESERVATION_RULES, RESTAURANT, ROOFTOP_PACKAGES, activeOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
-import { cancelReservation, createReservation, findOwnReservation, publicView, rescheduleReservation, type Ctx, type PublicReservation } from "../reservations";
+import { DEPOSIT_RULES, MENU, POLICIES, RESERVATION_RULES, RESTAURANT, ROOFTOP_PACKAGES, activeOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
+import { cancelReservation, createReservation, findOwnReservation, publicView, modifyReservation, type Ctx, type PublicReservation } from "../reservations";
 import { insertHandoff, logEvent, newId } from "../store";
 
 // JSON Schema tool declarations sent to the model. Every rule that matters
@@ -63,6 +63,11 @@ export const toolDeclarations = [
         party_size: { type: "integer", minimum: 1 },
         occasion: { type: "string", description: "Optional, e.g. birthday, anniversary." },
         notes: { type: "string", description: "Optional: allergies, high chair, patio request, etc." },
+        preorder: {
+          type: "array",
+          description: "Optional food to pre-order: dish ids from search_menu with quantities. Pre-orders need a token.",
+          items: { type: "object", properties: { dish_id: { type: "string" }, qty: { type: "integer", minimum: 1 } }, required: ["dish_id", "qty"] },
+        },
         guest_confirmed: { type: "boolean", description: "true only if the guest said yes to your summary in their latest message." },
       },
       required: ["name", "phone", "date", "time", "party_size", "guest_confirmed"],
@@ -88,7 +93,7 @@ export const toolDeclarations = [
   },
   {
     name: "reschedule_reservation",
-    description: "Change the date, time or party size of a reservation after the guest confirms. Requires code and last 4 phone digits.",
+    description: "Change a reservation's date, time or party size, or set its food pre-order, after the guest confirms. Requires code and last 4 phone digits. Changing date, time or guests, or adding food, needs a token; the result gives a payment link.",
     parametersJsonSchema: {
       type: "object",
       properties: {
@@ -97,6 +102,11 @@ export const toolDeclarations = [
         new_date: { type: "string", description: "YYYY-MM-DD" },
         new_time: { type: "string", description: "HH:MM 24-hour" },
         new_party_size: { type: "integer", minimum: 1 },
+        preorder: {
+          type: "array",
+          description: "Optional: the FULL new food pre-order (replaces the old one). Dish ids from search_menu.",
+          items: { type: "object", properties: { dish_id: { type: "string" }, qty: { type: "integer", minimum: 1 } }, required: ["dish_id", "qty"] },
+        },
         guest_confirmed: { type: "boolean" },
       },
       required: ["code", "phone_last4", "guest_confirmed"],
@@ -189,6 +199,7 @@ function searchMenu(args: { query?: string; dietary?: Dietary[]; exclude_allerge
   return {
     count: items.length,
     items: items.map((m) => ({
+      id: m.id,
       name: m.name,
       cuisine: m.cuisine,
       veg: m.dietary.includes("vegetarian"),
@@ -205,6 +216,7 @@ function searchMenu(args: { query?: string; dietary?: Dietary[]; exclude_allerge
 }
 
 const s = z.string().trim();
+const preorderSchema = z.array(z.object({ dish_id: z.string(), qty: z.coerce.number().int().min(1) })).optional();
 const schemas = {
   get_restaurant_info: z.object({ topic: z.enum(TOPICS) }),
   search_menu: z.object({
@@ -216,13 +228,13 @@ const schemas = {
   check_availability: z.object({ date: s, party_size: z.coerce.number().int().min(1), preferred_time: s.optional() }),
   create_reservation: z.object({
     name: s, phone: s, email: s.optional(), date: s, time: s, party_size: z.coerce.number().int(),
-    occasion: s.optional(), notes: s.optional(), guest_confirmed: z.boolean(),
+    occasion: s.optional(), notes: s.optional(), preorder: preorderSchema, guest_confirmed: z.boolean(),
   }),
   find_reservation: z.object({ code: s, phone_last4: s }),
   cancel_reservation: z.object({ code: s, phone_last4: s, guest_confirmed: z.boolean() }),
   reschedule_reservation: z.object({
     code: s, phone_last4: s, new_date: s.optional(), new_time: s.optional(),
-    new_party_size: z.coerce.number().int().optional(), guest_confirmed: z.boolean(),
+    new_party_size: z.coerce.number().int().optional(), preorder: preorderSchema, guest_confirmed: z.boolean(),
   }),
   escalate_to_human: z.object({ reason: s, summary: s, name: s.optional(), contact: s.optional() }),
 };
@@ -274,11 +286,26 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
       const r = a as z.infer<typeof schemas.create_reservation>;
       if (!confirmed(r.guest_confirmed, ctx)) return { result: notConfirmed };
       const created = await createReservation(
-        { name: r.name, phone: r.phone, email: r.email, date: r.date, time: r.time, partySize: r.party_size, occasion: r.occasion, notes: r.notes },
+        {
+          name: r.name, phone: r.phone, email: r.email, date: r.date, time: r.time, partySize: r.party_size, occasion: r.occasion, notes: r.notes,
+          preorder: r.preorder?.map((x) => ({ id: x.dish_id, qty: x.qty })),
+        },
         ctx,
       );
       if (!created.ok) return { result: { ok: false, error: created.error, alternatives: created.alternatives } };
-      return { result: { ok: true, reservation: created.data, remind_guest: "Share the code. We hold tables 15 minutes; free cancellation up to 2 hours before." }, reservation: created.data };
+      if (created.data.payment) {
+        return {
+          result: {
+            ok: true,
+            status: "pending_payment",
+            reservation: created.data,
+            token_due: created.data.payment.lines,
+            tell_guest: `NOT confirmed yet: say the table is held for ${DEPOSIT_RULES.holdMinutes} minutes and is confirmed once the token is paid. Never call it confirmed. Ask them to tap "Pay token" on the card below to confirm (UPI, card or netbanking). The token is credited to the bill. Share the code and table.`,
+          },
+          reservation: created.data,
+        };
+      }
+      return { result: { ok: true, reservation: created.data, remind_guest: "Share the code and table. We hold tables 15 minutes; free cancellation up to 2 hours before." }, reservation: created.data };
     }
 
     case "find_reservation": {
@@ -296,7 +323,7 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
         return { result: { ...notConfirmed, reservation: publicView(found.data) } };
       }
       const res = await cancelReservation(code, phone_last4, ctx);
-      return res.ok ? { result: { ok: true, cancelled: res.data }, reservation: res.data } : { result: { ok: false, error: res.error } };
+      return res.ok ? { result: { ok: true, cancelled: res.data, token_refund_usd: res.data.refundUsd }, reservation: res.data } : { result: { ok: false, error: res.error } };
     }
 
     case "reschedule_reservation": {
@@ -310,7 +337,24 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
         const d = checkDate(r.new_date);
         if (!d.ok) return { result: { ok: false, error: d.reason } };
       }
-      const res = await rescheduleReservation(r.code, r.phone_last4, { date: r.new_date, time: r.new_time, partySize: r.new_party_size }, ctx);
+      const res = await modifyReservation(
+        r.code,
+        r.phone_last4,
+        { date: r.new_date, time: r.new_time, partySize: r.new_party_size, preorder: r.preorder?.map((x) => ({ id: x.dish_id, qty: x.qty })) },
+        ctx,
+      );
+      if (res.ok && res.data.payment) {
+        return {
+          result: {
+            ok: true,
+            status: "change_needs_token",
+            current_reservation: res.data,
+            token_due: res.data.payment.lines,
+            tell_guest: "Nothing changes until the token is paid. Ask them to tap \"Pay token\" on the card below; the change is applied as soon as it's paid.",
+          },
+          reservation: res.data,
+        };
+      }
       return res.ok
         ? { result: { ok: true, reservation: res.data }, reservation: res.data }
         : { result: { ok: false, error: res.error, alternatives: res.alternatives } };

@@ -32,3 +32,8 @@ export function adminAllowed(req: Request): boolean {
 }
 
 export const json = (data: unknown, status = 200) => Response.json(data, { status });
+
+/** The site's public origin for links (payment return URLs). */
+export function siteOrigin(req: Request): string {
+  return process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || new URL(req.url).origin;
+}

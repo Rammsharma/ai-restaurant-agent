@@ -5,7 +5,14 @@ import path from "path";
 import { MongoClient, type Db } from "mongodb";
 import { DEFAULT_TABLES, type DiningTable } from "./restaurant";
 
-export type ReservationStatus = "confirmed" | "cancelled" | "seated" | "no_show";
+export type ReservationStatus = "pending_payment" | "confirmed" | "cancelled" | "seated" | "no_show";
+
+export interface PreorderLine {
+  id: string;
+  name: string;
+  qty: number;
+  priceUsd: number;
+}
 export type Channel = "chat" | "form" | "whatsapp";
 
 export interface Reservation {
@@ -21,6 +28,16 @@ export interface Reservation {
   table?: string;
   /** Room name when the table was assigned, so it reads right even if the floor changes. */
   tableRoom?: string;
+  /** Dishes ordered ahead, served when the guest arrives. */
+  preorder?: PreorderLine[];
+  /** Tokens paid so far (all credited to the bill). */
+  paidUsd?: number;
+  /** The part of paidUsd that covers the food pre-order. */
+  foodDepositUsd?: number;
+  /** pending_payment only: the table is released after this time. */
+  holdUntil?: string;
+  /** Set when a paid token has to go back to the guest. */
+  refundDueUsd?: number;
   occasion?: string;
   notes?: string;
   status: ReservationStatus;
@@ -29,6 +46,40 @@ export interface Reservation {
   sessionId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PendingChange {
+  date: string;
+  time: string;
+  partySize: number;
+  preorder?: PreorderLine[];
+  notes?: string;
+  occasion?: string;
+}
+
+export interface Payment {
+  id: string;
+  reservationId: string;
+  code: string;
+  kind: "booking" | "change";
+  lines: { label: string; amountUsd: number }[];
+  amountUsd: number;
+  /** For "change": what to apply once paid. */
+  change?: PendingChange;
+  /** For "booking": the food deposit included, so it can be recorded on the reservation. */
+  foodDepositUsd?: number;
+  status: "pending" | "paid" | "expired";
+  /** Set when the guest starts paying; "demo" only when no gateway is configured. */
+  provider: "razorpay" | "stripe" | "demo";
+  stripeSessionId?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  /** What the gateway actually charged, e.g. 85000 paise INR. */
+  charged?: { amount: number; currency: string };
+  /** What happened when the payment was applied, shown on the payment page. */
+  outcome?: string;
+  createdAt: string;
+  paidAt?: string;
 }
 
 export interface Handoff {
@@ -58,6 +109,7 @@ interface Data {
   handoffs: Handoff[];
   events: EventRecord[];
   tables?: DiningTable[];
+  payments?: Payment[];
 }
 
 export const newId = () => crypto.randomUUID();
@@ -168,6 +220,39 @@ export async function updateReservation(id: string, patch: Partial<Reservation>)
     if (!r) return null;
     Object.assign(r, update);
     return { ...r };
+  }, true);
+}
+
+// ---------- Payments (tokens) ----------
+
+export async function insertPayment(p: Payment): Promise<void> {
+  if (mongoEnabled()) {
+    await (await mongo()).collection<Payment>("payments").insertOne({ ...p });
+    return;
+  }
+  await withFile((d) => void (d.payments = [...(d.payments ?? []), p]), true);
+}
+
+export async function findPayment(id: string): Promise<Payment | null> {
+  if (mongoEnabled()) {
+    const doc = await (await mongo()).collection<Payment>("payments").findOne({ id });
+    return doc ? strip(doc) : null;
+  }
+  return withFile((d) => d.payments?.find((p) => p.id === id) ?? null);
+}
+
+export async function updatePayment(id: string, patch: Partial<Payment>): Promise<Payment | null> {
+  if (mongoEnabled()) {
+    const col = (await mongo()).collection<Payment>("payments");
+    await col.updateOne({ id }, { $set: patch });
+    const doc = await col.findOne({ id });
+    return doc ? strip(doc) : null;
+  }
+  return withFile((d) => {
+    const p = d.payments?.find((x) => x.id === id);
+    if (!p) return null;
+    Object.assign(p, patch);
+    return { ...p };
   }, true);
 }
 

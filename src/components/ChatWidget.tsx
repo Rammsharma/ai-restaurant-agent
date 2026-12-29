@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { context, gaEvent, track } from "@/lib/client";
+import { Price } from "./Price";
 import { useCurrency } from "@/lib/useCurrency";
 
 interface Reservation {
@@ -11,6 +12,8 @@ interface Reservation {
   timeLabel: string;
   partySize: number;
   status: string;
+  table?: string;
+  payment?: { payPath: string; amountUsd: number };
 }
 
 interface Msg {
@@ -60,6 +63,16 @@ function RichText({ text }: { text: string }) {
 
 function ReservationCard({ r }: { r: Reservation }) {
   const cancelled = r.status === "cancelled";
+  if (r.payment) {
+    return (
+      <div className="mt-2 rounded-xl border border-gold/40 bg-surface-2 p-3 text-sm">
+        <p className="text-xs font-semibold uppercase tracking-wide text-gold">{r.status === "pending_payment" ? "Table held · token due" : "Change needs a token"}</p>
+        <p className="mt-1 font-semibold">{r.dateLabel} · {r.timeLabel}</p>
+        <p className="text-muted">{r.partySize} {r.partySize === 1 ? "guest" : "guests"} · {r.name}{r.table ? ` · ${r.table}` : ""}</p>
+        <a href={r.payment.payPath} className="mt-2 inline-flex rounded-full bg-primary px-4 py-2 text-xs font-semibold tracking-wide text-primary-fg">Pay token · <Price usd={r.payment.amountUsd} className="ml-1" /></a>
+      </div>
+    );
+  }
   return (
     <div className={`mt-2 rounded-xl border p-3 text-sm ${cancelled ? "border-line bg-surface-2" : "border-gold/40 bg-surface-2"}`}>
       <p className={`text-xs font-semibold uppercase tracking-wide ${cancelled ? "text-muted" : "text-gold"}`}>
@@ -67,7 +80,7 @@ function ReservationCard({ r }: { r: Reservation }) {
       </p>
       <p className="mt-1 font-semibold">{r.dateLabel} · {r.timeLabel}</p>
       <p className="text-muted">{r.partySize} {r.partySize === 1 ? "guest" : "guests"} · {r.name}</p>
-      <p className="mt-1 font-mono text-xs text-muted">Code {r.code}</p>
+      <p className="mt-1 font-mono text-xs text-muted">Code {r.code}{r.table ? ` · Table ${r.table}` : ""}</p>
     </div>
   );
 }

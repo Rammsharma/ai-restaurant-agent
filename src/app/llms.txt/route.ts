@@ -32,6 +32,7 @@ ${hoursSummary().map((h) => `- ${h.day}: ${h.text}`).join("\n")}
 - Dogs: ${POLICIES.dogs}
 - Kids: ${POLICIES.kids}
 - Happy hour: ${POLICIES.happyHour}
+- Booking tokens: ${POLICIES.tokens} Manage a booking (change, add food, cancel) at ${RESTAURANT.siteUrl}/manage.
 - Groups and private dining: ${POLICIES.largeParties}
 - Rooftop parties: ${POLICIES.rooftop} Packages from $45 per guest.
 - Allergies: ${POLICIES.allergies}

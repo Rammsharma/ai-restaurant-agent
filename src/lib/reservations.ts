@@ -1,20 +1,29 @@
 import "server-only";
 import { z } from "zod";
-import { addDays, availability, floorOn, formatDateLong, pickTable, restaurantNow } from "./availability";
-import { RESERVATION_RULES, RESTAURANT, formatTime12 } from "./restaurant";
+import { addDays, availability, floorOn, formatDateLong, isActive, pickTable, restaurantNow } from "./availability";
+import { DEPOSIT_RULES, MENU, RESERVATION_RULES, RESTAURANT, formatTime12 } from "./restaurant";
 import {
   findReservationByCode,
+  insertPayment,
   insertReservation,
   reservationsBetween,
   logEvent,
   newId,
   updateReservation,
   type Channel,
+  type Payment,
+  type PendingChange,
+  type PreorderLine,
   type Reservation,
 } from "./store";
 import { sendConfirmationEmail } from "./email";
 
 export const phoneDigits = (p: string) => p.replace(/\D/g, "");
+
+const preorderInput = z
+  .array(z.object({ id: z.string().max(60), qty: z.coerce.number().int().min(1).max(DEPOSIT_RULES.maxPreorderQty) }))
+  .max(30)
+  .optional();
 
 export const reservationInput = z.object({
   name: z.string().trim().min(2, "Please share a name for the reservation.").max(80),
@@ -28,6 +37,7 @@ export const reservationInput = z.object({
   partySize: z.coerce.number().int().min(1, "Party size must be at least 1."),
   occasion: z.string().trim().max(60).optional(),
   notes: z.string().trim().max(300).optional(),
+  preorder: preorderInput,
 });
 
 export type ReservationInput = z.infer<typeof reservationInput>;
@@ -55,6 +65,8 @@ async function uniqueCode(): Promise<string> {
   throw new Error("Could not generate a reservation code");
 }
 
+const preorderTotal = (lines?: PreorderLine[]) => (lines ?? []).reduce((s, l) => s + l.qty * l.priceUsd, 0);
+
 export function publicView(r: Reservation) {
   return {
     code: r.code,
@@ -68,10 +80,88 @@ export function publicView(r: Reservation) {
     tableRoom: r.tableRoom,
     occasion: r.occasion,
     notes: r.notes,
+    preorder: r.preorder ?? [],
+    preorderTotalUsd: preorderTotal(r.preorder),
+    paidUsd: r.paidUsd ?? 0,
     status: r.status,
   };
 }
 export type PublicReservation = ReturnType<typeof publicView>;
+
+// ---------- Tokens (deposits) ----------
+
+export interface Quote {
+  lines: { label: string; amountUsd: number }[];
+  amountUsd: number;
+  foodDepositUsd: number;
+}
+
+/** Turns requested dishes into priced lines from the menu; unknown dishes are an error. */
+function priceLines(items: z.infer<typeof preorderInput>): Result<PreorderLine[]> {
+  const out: PreorderLine[] = [];
+  for (const { id, qty } of items ?? []) {
+    const dish = MENU.find((m) => m.id === id);
+    if (!dish) return { ok: false, error: `"${id}" isn't on our menu.` };
+    const existing = out.find((l) => l.id === id);
+    if (existing) existing.qty = Math.min(DEPOSIT_RULES.maxPreorderQty, existing.qty + qty);
+    else out.push({ id, name: dish.name, qty, priceUsd: dish.price });
+  }
+  return { ok: true, data: out };
+}
+
+/** The token that covers a food pre-order of this total. */
+const foodDeposit = (total: number) =>
+  total > 0 ? Math.min(total, Math.max(DEPOSIT_RULES.preorderMinUsd, Math.round((total * DEPOSIT_RULES.preorderPercent) / 100))) : 0;
+
+function quote(parts: { repeat?: boolean; change?: boolean; food?: PreorderLine[]; foodAlreadyPaid?: number }): Quote {
+  const lines: Quote["lines"] = [];
+  if (parts.repeat) lines.push({ label: "Token for an extra booking", amountUsd: DEPOSIT_RULES.repeatBookingUsd });
+  if (parts.change) lines.push({ label: "Token to change date, time or guests", amountUsd: DEPOSIT_RULES.changeFeeUsd });
+  const paid = parts.foodAlreadyPaid ?? 0;
+  let food = Math.max(0, foodDeposit(preorderTotal(parts.food)) - paid);
+  if (paid > 0 && food < DEPOSIT_RULES.minTopUpUsd) food = 0;
+  if (food > 0) {
+    const label = paid > 0 ? `Top-up for the extra food (${DEPOSIT_RULES.preorderPercent}% of food)` : `Food pre-order token (${DEPOSIT_RULES.preorderPercent}% of food, min $${DEPOSIT_RULES.preorderMinUsd})`;
+    lines.push({ label, amountUsd: food });
+  }
+  return { lines, amountUsd: lines.reduce((s, l) => s + l.amountUsd, 0), foodDepositUsd: food };
+}
+
+async function newPayment(r: Reservation, kind: Payment["kind"], q: Quote, change?: PendingChange): Promise<Payment> {
+  const p: Payment = {
+    id: newId(),
+    reservationId: r.id,
+    code: r.code,
+    kind,
+    lines: q.lines,
+    amountUsd: q.amountUsd,
+    foodDepositUsd: q.foodDepositUsd,
+    change,
+    status: "pending",
+    provider: "demo", // replaced by the gateway the guest picks on the payment page
+    createdAt: new Date().toISOString(),
+  };
+  await insertPayment(p);
+  return p;
+}
+
+export interface PaymentNeeded {
+  id: string;
+  amountUsd: number;
+  lines: Quote["lines"];
+  /** Relative link to the payment page. */
+  payPath: string;
+}
+const paymentNeeded = (p: Payment): PaymentNeeded => ({ id: p.id, amountUsd: p.amountUsd, lines: p.lines, payPath: `/pay?id=${p.id}` });
+
+export type BookingResult = Result<PublicReservation & { payment?: PaymentNeeded; quote?: Quote }>;
+
+// ---------- Checks ----------
+
+const toMinutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
 
 async function slotProblem(date: string, time: string, partySize: number, excludeId?: string): Promise<Result<null> | null> {
   if (partySize > RESERVATION_RULES.maxPartyOnline) {
@@ -80,9 +170,9 @@ async function slotProblem(date: string, time: string, partySize: number, exclud
   const avail = await availability(date, partySize, excludeId);
   if (!avail.open) return { ok: false, error: avail.reason ?? "We can't take bookings on that date." };
   if (!avail.slots.some((s) => s.time === time)) {
-    const target = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const target = toMinutes(time);
     const nearest = [...avail.slots]
-      .sort((a, b) => Math.abs(Number(a.time.slice(0, 2)) * 60 + Number(a.time.slice(3)) - target) - Math.abs(Number(b.time.slice(0, 2)) * 60 + Number(b.time.slice(3)) - target))
+      .sort((a, b) => Math.abs(toMinutes(a.time) - target) - Math.abs(toMinutes(b.time) - target))
       .slice(0, 4)
       .map((s) => s.label);
     return {
@@ -98,28 +188,27 @@ async function slotProblem(date: string, time: string, partySize: number, exclud
 
 // Compare phone numbers by their last 10 digits so "+1 512-555-0177" and "5125550177" match.
 const samePhone = (a: string, b: string) => phoneDigits(a).slice(-10) === phoneDigits(b).slice(-10);
-const toMinutes = (hhmm: string) => {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-};
+
+/** The guest's upcoming bookings that still hold a table (confirmed, or waiting for a token). */
+async function guestBookings(phone: string, excludeId?: string): Promise<Reservation[]> {
+  const today = restaurantNow().date;
+  return (await reservationsBetween(today, addDays(today, RESERVATION_RULES.maxDaysAhead + 1))).filter(
+    (r) => r.status !== "seated" && isActive(r) && r.id !== excludeId && samePhone(r.phone, phone),
+  );
+}
 
 /**
- * Stops one guest from holding several tables: no overlapping bookings on the same
- * phone number, and a cap on upcoming bookings. Messages never reveal the other
+ * Stops one guest from holding several tables at once: no overlapping bookings on the
+ * same phone number, and a cap on upcoming bookings. Messages never reveal the other
  * booking's code or time, since anyone can type any phone number.
  */
-async function guestProblem(phone: string, date: string, time: string, excludeId?: string): Promise<Result<null> | null> {
-  const today = restaurantNow().date;
-  const mine = (await reservationsBetween(today, addDays(today, RESERVATION_RULES.maxDaysAhead + 1))).filter(
-    (r) => r.status === "confirmed" && r.id !== excludeId && samePhone(r.phone, phone),
-  );
-
+function guestProblem(mine: Reservation[], date: string, time: string): Result<null> | null {
   const overlaps = mine.some((r) => r.date === date && Math.abs(toMinutes(r.time) - toMinutes(time)) < RESERVATION_RULES.seatingMinutes);
   if (overlaps) {
     return {
       ok: false,
       error:
-        "There's already a reservation under this phone number around that time. To add guests or change the time, update that booking with its reservation code instead of making a new one. For more than " +
+        "There's already a reservation under this phone number around that time. To add guests, food or change the time, manage that booking with its reservation code instead of making a new one. For more than " +
         `${RESERVATION_RULES.maxPartyOnline} guests, our events team arranges the booking.`,
     };
   }
@@ -135,35 +224,47 @@ async function guestProblem(phone: string, date: string, time: string, excludeId
 // Runs check-then-write steps one at a time (per server instance), so two quick
 // requests can't both pass the duplicate check or both take the same table.
 let bookingQueue: Promise<unknown> = Promise.resolve();
-function withBookingLock<T>(fn: () => Promise<T>): Promise<T> {
+export function withBookingLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = bookingQueue.then(fn, fn);
   bookingQueue = run.catch(() => undefined);
   return run;
 }
 
-export async function createReservation(raw: unknown, ctx: Ctx): Promise<Result<PublicReservation>> {
+// ---------- New bookings ----------
+
+/**
+ * Books a table. The first booking is free; a guest who already holds a booking, or who
+ * pre-orders food, pays a token first. Until then the table is held for a few minutes.
+ * With preview, nothing is saved: the result says what token would be due.
+ */
+export async function createReservation(raw: unknown, ctx: Ctx, opts: { preview?: boolean } = {}): Promise<BookingResult> {
   const parsed = reservationInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Some details are missing." };
-  return withBookingLock(() => createChecked(parsed.data, ctx));
+  return withBookingLock(() => createChecked(parsed.data, ctx, opts.preview ?? false));
 }
 
-async function createChecked(input: z.infer<typeof reservationInput>, ctx: Ctx): Promise<Result<PublicReservation>> {
+async function createChecked(input: ReservationInput, ctx: Ctx, preview: boolean): Promise<BookingResult> {
+  const food = priceLines(input.preorder);
+  if (!food.ok) return food;
+
   const problem = await slotProblem(input.date, input.time, input.partySize);
   if (problem && !problem.ok) return problem;
 
-  const duplicate = await guestProblem(input.phone, input.date, input.time);
+  const mine = await guestBookings(input.phone);
+  const duplicate = guestProblem(mine, input.date, input.time);
   if (duplicate && !duplicate.ok) {
-    await logEvent({ type: "duplicate_blocked", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
+    if (!preview) await logEvent({ type: "duplicate_blocked", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
     return duplicate;
   }
 
+  const q = quote({ repeat: mine.length > 0, food: food.data });
   const table = pickTable(await floorOn(input.date), input.time, input.partySize);
   if (!table) return { ok: false, error: `${formatTime12(input.time)} just filled up for ${input.partySize}. Please pick another time.` };
 
-  const now = new Date().toISOString();
+  const now = new Date();
   const reservation: Reservation = {
     id: newId(),
-    code: await uniqueCode(),
+    code: preview ? "OE-PREVIEW" : await uniqueCode(),
     name: input.name,
     phone: input.phone,
     email: input.email || undefined,
@@ -172,26 +273,37 @@ async function createChecked(input: z.infer<typeof reservationInput>, ctx: Ctx):
     partySize: input.partySize,
     table: table.id,
     tableRoom: table.room,
+    preorder: food.data.length ? food.data : undefined,
+    paidUsd: 0,
     occasion: input.occasion || undefined,
     notes: input.notes || undefined,
-    status: "confirmed",
+    status: q.amountUsd > 0 ? "pending_payment" : "confirmed",
+    holdUntil: q.amountUsd > 0 ? new Date(now.getTime() + DEPOSIT_RULES.holdMinutes * 60_000).toISOString() : undefined,
     channel: ctx.channel,
     source: ctx.source,
     sessionId: ctx.sessionId,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
   };
+  if (preview) return { ok: true, data: { ...publicView(reservation), quote: q } };
+
   await insertReservation(reservation);
   await logEvent({
     type: "reservation_created",
     sessionId: ctx.sessionId,
     source: ctx.source,
     channel: ctx.channel,
-    meta: { partySize: reservation.partySize, date: reservation.date },
+    meta: { partySize: reservation.partySize, date: reservation.date, tokenUsd: q.amountUsd },
   });
+  if (q.amountUsd > 0) {
+    const payment = await newPayment(reservation, "booking", q);
+    return { ok: true, data: { ...publicView(reservation), payment: paymentNeeded(payment), quote: q } };
+  }
   if (reservation.email) void sendConfirmationEmail(reservation).catch((e) => console.error("email failed", e));
   return { ok: true, data: publicView(reservation) };
 }
+
+// ---------- Existing bookings ----------
 
 /** Looks up a booking only if the caller knows the code AND the last 4 digits of the phone number. */
 export async function findOwnReservation(code: string, phoneLast4: string): Promise<Result<Reservation>> {
@@ -203,43 +315,118 @@ export async function findOwnReservation(code: string, phoneLast4: string): Prom
   return { ok: true, data: r };
 }
 
-export async function cancelReservation(code: string, phoneLast4: string, ctx: Ctx): Promise<Result<PublicReservation>> {
-  const found = await findOwnReservation(code, phoneLast4);
-  if (!found.ok) return found;
-  if (found.data.status === "cancelled") return { ok: false, error: "That reservation is already cancelled." };
-  const updated = await updateReservation(found.data.id, { status: "cancelled" });
-  await logEvent({ type: "reservation_cancelled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
-  return { ok: true, data: publicView(updated!) };
+/** Hours from now until the booking starts (restaurant time). */
+function hoursUntil(r: Reservation): number {
+  const now = restaurantNow();
+  const days = (Date.parse(r.date) - Date.parse(now.date)) / 86_400_000;
+  return (days * 1440 + toMinutes(r.time) - now.minutes) / 60;
 }
 
-export async function rescheduleReservation(
-  code: string,
-  phoneLast4: string,
-  change: { date?: string; time?: string; partySize?: number },
-  ctx: Ctx,
-): Promise<Result<PublicReservation>> {
+export async function cancelReservation(code: string, phoneLast4: string, ctx: Ctx): Promise<Result<PublicReservation & { refundUsd: number }>> {
   const found = await findOwnReservation(code, phoneLast4);
   if (!found.ok) return found;
   const r = found.data;
-  if (r.status !== "confirmed") return { ok: false, error: `That reservation is ${r.status.replace("_", " ")}, so it can't be changed.` };
+  if (r.status === "cancelled") return { ok: false, error: "That reservation is already cancelled." };
+  if (r.status === "seated" || r.status === "no_show") return { ok: false, error: `That reservation is ${r.status.replace("_", " ")}, so it can't be cancelled.` };
+  const refundUsd = (r.paidUsd ?? 0) > 0 && hoursUntil(r) >= DEPOSIT_RULES.refundHoursBefore ? r.paidUsd! : 0;
+  const updated = await updateReservation(r.id, { status: "cancelled", ...(refundUsd ? { refundDueUsd: refundUsd } : {}) });
+  await logEvent({ type: "reservation_cancelled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel, meta: { refundUsd } });
+  return { ok: true, data: { ...publicView(updated!), refundUsd } };
+}
 
-  const date = change.date ?? r.date;
-  const time = change.time ?? r.time;
-  const partySize = change.partySize ?? r.partySize;
+export interface ChangeRequest {
+  date?: string;
+  time?: string;
+  partySize?: number;
+  /** The full new pre-order list (replaces the old one). */
+  preorder?: { id: string; qty: number }[];
+  notes?: string;
+  occasion?: string;
+}
+
+/**
+ * Changes a booking. Notes are free; a new date, time or party size costs the change
+ * token, and added food tops up the food token. When a token is due, nothing changes
+ * until it's paid. With preview, nothing is saved.
+ */
+export async function modifyReservation(
+  code: string,
+  phoneLast4: string,
+  change: ChangeRequest,
+  ctx: Ctx,
+  opts: { preview?: boolean } = {},
+): Promise<BookingResult> {
+  const found = await findOwnReservation(code, phoneLast4);
+  if (!found.ok) return found;
+  const r = found.data;
+  if (r.status !== "confirmed") {
+    const why = r.status === "pending_payment" ? "still waiting for its token, so please finish that payment first" : `${r.status.replace("_", " ")}, so it can't be changed`;
+    return { ok: false, error: `That reservation is ${why}.` };
+  }
+
+  const next: PendingChange = {
+    date: change.date ?? r.date,
+    time: change.time ?? r.time,
+    partySize: change.partySize ?? r.partySize,
+    preorder: r.preorder,
+    notes: change.notes ?? r.notes,
+    occasion: change.occasion ?? r.occasion,
+  };
+  if (change.preorder) {
+    const food = priceLines(change.preorder);
+    if (!food.ok) return food;
+    next.preorder = food.data.length ? food.data : undefined;
+  }
+  const scheduleChanged = next.date !== r.date || next.time !== r.time || next.partySize !== r.partySize;
+
   return withBookingLock(async () => {
-    const problem = await slotProblem(date, time, partySize, r.id);
-    if (problem && !problem.ok) return problem;
-    // Moving this booking onto another of the guest's own bookings would double-book them.
-    const duplicate = await guestProblem(r.phone, date, time, r.id);
-    if (duplicate && !duplicate.ok) return duplicate;
+    if (scheduleChanged) {
+      const problem = await slotProblem(next.date, next.time, next.partySize, r.id);
+      if (problem && !problem.ok) return problem;
+      // Moving this booking onto another of the guest's own bookings would double-book them.
+      const mine = await guestBookings(r.phone, r.id);
+      if (mine.some((x) => x.date === next.date && Math.abs(toMinutes(x.time) - toMinutes(next.time)) < RESERVATION_RULES.seatingMinutes)) {
+        return { ok: false, error: "There's already another reservation under this phone number around that time." };
+      }
+    }
 
-    // Keep the same table if it still suits and is free; otherwise move to the best free one.
-    const table = pickTable(await floorOn(date, r.id), time, partySize, r.table);
-    if (!table) return { ok: false, error: `${formatTime12(time)} isn't available for ${partySize} on ${formatDateLong(date)}.` };
-    const updated = await updateReservation(r.id, { date, time, partySize, table: table.id, tableRoom: table.room });
+    const q = quote({ change: scheduleChanged, food: next.preorder, foodAlreadyPaid: r.foodDepositUsd ?? 0 });
+    if (opts.preview) return { ok: true, data: { ...publicView({ ...r, ...next }), quote: q } };
+
+    if (q.amountUsd > 0) {
+      const payment = await newPayment(r, "change", q, next);
+      return { ok: true, data: { ...publicView(r), payment: paymentNeeded(payment), quote: q } };
+    }
+    const applied = await applyChange(r, next, 0, 0);
+    if (!applied.ok) return applied;
     await logEvent({ type: "reservation_rescheduled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
-    return { ok: true, data: publicView(updated!) };
+    return { ok: true, data: publicView(applied.data) };
   });
+}
+
+/** Writes a change, re-checking the table. Call inside withBookingLock. */
+export async function applyChange(r: Reservation, next: PendingChange, paidUsd: number, foodDepositUsd: number): Promise<Result<Reservation>> {
+  let table = { id: r.table, room: r.tableRoom };
+  const scheduleChanged = next.date !== r.date || next.time !== r.time || next.partySize !== r.partySize;
+  if (scheduleChanged || !r.table) {
+    // Keep the same table if it still suits and is free; otherwise move to the best free one.
+    const t = pickTable(await floorOn(next.date, r.id), next.time, next.partySize, r.table);
+    if (!t) return { ok: false, error: `${formatTime12(next.time)} isn't available for ${next.partySize} on ${formatDateLong(next.date)} any more.` };
+    table = { id: t.id, room: t.room };
+  }
+  const updated = await updateReservation(r.id, {
+    ...next,
+    table: table.id,
+    tableRoom: table.room,
+    paidUsd: (r.paidUsd ?? 0) + paidUsd,
+    foodDepositUsd: (r.foodDepositUsd ?? 0) + foodDepositUsd,
+  });
+  return { ok: true, data: updated! };
+}
+
+/** Kept for the chat tool: change date, time or party size. */
+export function rescheduleReservation(code: string, phoneLast4: string, change: { date?: string; time?: string; partySize?: number }, ctx: Ctx): Promise<BookingResult> {
+  return modifyReservation(code, phoneLast4, change, ctx);
 }
 
 export const restaurantPhone = RESTAURANT.phone;

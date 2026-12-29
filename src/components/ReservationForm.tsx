@@ -1,7 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { context, gaEvent } from "@/lib/client";
+import type { PreorderMenuItem } from "@/lib/restaurant";
+import PreorderPicker, { orderLines, type Order } from "./PreorderPicker";
+import TokenBox, { type QuoteView } from "./TokenBox";
 
 // Slots, labels ("Only 2 left") and the assigned table all come from the server.
 interface Slot { time: string; label: string; service: string; tablesLeft: number; status: "available" | "few" | "full"; note: string }
@@ -13,7 +17,21 @@ function todayIn(tz: string) {
 
 const input = "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-fg outline-none transition focus:border-gold focus:ring-2 focus:ring-gold/20";
 
-export default function ReservationForm({ maxParty, phone, timezone, holdPolicy }: { maxParty: number; phone: string; timezone: string; holdPolicy: string }) {
+export default function ReservationForm({
+  maxParty,
+  phone,
+  timezone,
+  holdPolicy,
+  menu,
+  tokenNote,
+}: {
+  maxParty: number;
+  phone: string;
+  timezone: string;
+  holdPolicy: string;
+  menu: PreorderMenuItem[];
+  tokenNote: string;
+}) {
   const [date, setDate] = useState(() => todayIn(timezone));
   const [party, setParty] = useState(2);
   const [loaded, setLoaded] = useState<{ key: string; slots: Slot[]; reason: string | null } | null>(null);
@@ -29,6 +47,38 @@ export default function ReservationForm({ maxParty, phone, timezone, holdPolicy 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<Confirmed | null>(null);
+  const [order, setOrder] = useState<Order>({});
+  const [showFood, setShowFood] = useState(false);
+  const [quoted, setQuoted] = useState<{ key: string; quote: QuoteView | null; error: string | null } | null>(null);
+  const lines = orderLines(order);
+  const phoneOk = form.phone.replace(/\D/g, "").length >= 10;
+  // Ask the server what token (if any) is due once it knows the time and phone.
+  const quoteKey = time && phoneOk ? JSON.stringify([date, time, party, form.phone, lines]) : "";
+  const quote = quoted?.key === quoteKey ? quoted.quote : null;
+  const quoteError = quoted?.key === quoteKey ? quoted.error : null;
+
+  useEffect(() => {
+    if (!quoteKey) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      fetch("/api/reservations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preview: true, name: form.name.trim().length >= 2 ? form.name : "Guest", phone: form.phone, date, time, partySize: party, preorder: lines }),
+      })
+        .then((r) => r.json())
+        .then((d: { ok: boolean; data?: { quote?: QuoteView }; error?: string }) => {
+          if (!cancelled) setQuoted({ key: quoteKey, quote: d.ok ? (d.data?.quote ?? null) : null, error: d.ok ? null : (d.error ?? null) });
+        })
+        .catch(() => undefined);
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+    // quoteKey already captures every input that changes the quote.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteKey]);
 
   useEffect(() => {
     if (!date) return;
@@ -58,11 +108,17 @@ export default function ReservationForm({ maxParty, phone, timezone, holdPolicy 
       const res = await fetch("/api/reservations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, date, time, partySize: party, ...context() }),
+        body: JSON.stringify({ ...form, date, time, partySize: party, preorder: lines, ...context() }),
       });
-      const data = (await res.json()) as { ok: boolean; data?: Confirmed; error?: string; alternatives?: string[] };
+      const data = (await res.json()) as { ok: boolean; data?: Confirmed & { payment?: { payPath: string } }; error?: string; alternatives?: string[] };
       if (!data.ok || !data.data) {
         setError(data.error + (data.alternatives?.length ? ` Try ${data.alternatives.join(", ")}.` : ""));
+        return;
+      }
+      if (data.data.payment) {
+        // The table is held while the guest pays the token.
+        gaEvent("reservation_token_started", { channel: "form", party_size: party });
+        window.location.href = data.data.payment.payPath;
         return;
       }
       setDone(data.data);
@@ -94,9 +150,12 @@ export default function ReservationForm({ maxParty, phone, timezone, holdPolicy 
         </div>
         {done.tableRoom && <p className="mt-3 text-sm text-muted">{done.table?.split(" ").join(" · ")} is in the {done.tableRoom}.</p>}
         <p className="mt-4 text-sm text-muted">Keep this code to change or cancel with Olive. {holdPolicy}</p>
-        <button onClick={() => { setDone(null); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="mt-6 font-semibold text-gold underline underline-offset-4">
-          Make another booking
-        </button>
+        <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
+          <Link href={`/manage?code=${done.code}`} className="font-semibold text-gold underline underline-offset-4">Change booking or add food</Link>
+          <button onClick={() => { setDone(null); setOrder({}); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="font-semibold text-muted underline underline-offset-4">
+            Make another booking
+          </button>
+        </div>
       </div>
     );
   }
@@ -189,10 +248,24 @@ export default function ReservationForm({ maxParty, phone, timezone, holdPolicy 
         <textarea rows={2} maxLength={300} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={`${input} mt-1`} />
       </label>
 
+      <div className="mt-5">
+        <button type="button" onClick={() => setShowFood(!showFood)} aria-expanded={showFood} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left text-sm font-medium transition hover:border-gold">
+          <span>Pre-order food <span className="font-normal text-muted">(optional, ready when you arrive)</span></span>
+          <span className="text-muted">{lines.length ? `${lines.reduce((s, l) => s + l.qty, 0)} added` : showFood ? "−" : "+"}</span>
+        </button>
+        {showFood && <div className="mt-3"><PreorderPicker menu={menu} value={order} onChange={setOrder} /></div>}
+      </div>
+
+      {quoteKey && (quoteError ? (
+        <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">{quoteError}</p>
+      ) : (
+        <div className="mt-4"><TokenBox quote={quote} note={tokenNote} /></div>
+      ))}
+
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{error}</p>}
 
       <button type="submit" disabled={submitting || !time || party > maxParty} className="mt-6 w-full rounded-full bg-primary py-4 text-xs font-semibold uppercase tracking-[0.2em] text-primary-fg transition hover:opacity-90 disabled:opacity-40">
-        {submitting ? "Booking…" : "Confirm reservation"}
+        {submitting ? "Booking…" : quote && quote.amountUsd > 0 ? "Continue to pay token" : "Confirm reservation"}
       </button>
     </form>
   );

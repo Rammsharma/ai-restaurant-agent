@@ -75,6 +75,25 @@ export const RESERVATION_RULES = {
   maxActivePerGuest: 3,
 };
 
+/**
+ * Token amounts (deposits). The first booking is free; these apply when a guest books
+ * again while holding another booking, changes a booking, or pre-orders food.
+ * Every token is credited to the final bill.
+ */
+export const DEPOSIT_RULES = {
+  repeatBookingUsd: 10,
+  changeFeeUsd: 5,
+  preorderPercent: 25,
+  preorderMinUsd: 10,
+  // Extra food added later only needs a top-up token when it comes to at least this much.
+  minTopUpUsd: 5,
+  maxPreorderQty: 20,
+  // A table waiting for its token is held this long, then released.
+  holdMinutes: 15,
+  // Tokens are refunded if the booking is cancelled at least this long before.
+  refundHoursBefore: 2,
+};
+
 export interface DiningTable {
   /** Short code shown to guests, e.g. "R1 T4" = Room 1, Table 4. */
   id: string;
@@ -125,6 +144,7 @@ export const POLICIES = {
     "Reservations are recommended for dinner, especially Friday and Saturday. Book online for up to 8 guests, up to 60 days ahead. For 9 or more guests, our events team arranges the booking.",
   walkIns: "Walk-ins are welcome. The bar and patio are first come, first served.",
   latePolicy: "We hold tables for 15 minutes past the reservation time.",
+  tokens: `Your first booking is free. A small token is paid online for an extra booking ($${DEPOSIT_RULES.repeatBookingUsd}), for changing the date, time or guests ($${DEPOSIT_RULES.changeFeeUsd}), and for food pre-orders (${DEPOSIT_RULES.preorderPercent}% of the food, at least $${DEPOSIT_RULES.preorderMinUsd}). Every token is credited to your bill and refunded if you cancel at least ${DEPOSIT_RULES.refundHoursBefore} hours before.`,
   cancellation: "Free cancellation up to 2 hours before your reservation. Please cancel if your plans change.",
   largeParties: "Parties of 9 or more and private events are arranged with our events team: the Olive Room seats up to 30, and the Rooftop hosts up to 60 seated or 100 standing.",
   rooftop:
@@ -145,6 +165,11 @@ export const POLICIES = {
 
 /** Vegetarian means no meat, fish or egg; it is the green dot on the menu. */
 export const isVeg = (m: MenuItem) => m.dietary.includes("vegetarian");
+
+/** The slim menu the pre-order picker needs (sent to the browser). */
+export const preorderMenu = () =>
+  MENU.map((m) => ({ id: m.id, name: m.name, priceUsd: m.price, category: m.category, cuisine: m.cuisine, veg: isVeg(m) }));
+export type PreorderMenuItem = ReturnType<typeof preorderMenu>[number];
 
 export const MENU: MenuItem[] = [
   { id: "whipped-feta", name: "Whipped Feta & Hot Honey", cuisine: "Mediterranean", category: "Starters", price: 12, description: "Whipped feta, chili honey, crushed pistachio, warm pita.", dietary: ["vegetarian"], allergens: ["dairy", "nuts", "gluten"], popular: true },

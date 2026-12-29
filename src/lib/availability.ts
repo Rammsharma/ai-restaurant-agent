@@ -64,7 +64,9 @@ export function slotsFor(date: string): { time: string; service: string }[] {
 }
 
 const overlaps = (a: string, b: string) => Math.abs(toMin(a) - toMin(b)) < RESERVATION_RULES.seatingMinutes;
-const isActive = (r: Reservation) => r.status === "confirmed" || r.status === "seated";
+/** Holds a table: confirmed or seated, or waiting for its token and still inside the hold time. */
+export const isActive = (r: Reservation) =>
+  r.status === "confirmed" || r.status === "seated" || (r.status === "pending_payment" && !!r.holdUntil && r.holdUntil > new Date().toISOString());
 
 /** Everything needed to work out tables for one date: the floor plan and that day's bookings. */
 export interface Floor {

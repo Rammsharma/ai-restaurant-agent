@@ -67,6 +67,7 @@ export default function SiteLayout({ children }: LayoutProps<"/">) {
             <ReserveLink className="mt-6 inline-block rounded-full border border-gold-400/60 px-6 py-2.5 text-xs font-semibold tracking-[0.2em] text-gold-300 uppercase transition hover:bg-gold-400 hover:text-[#14120e]">
               Book a table
             </ReserveLink>
+            <Link href="/manage" className="mt-3 block text-sm text-[#a69d8e] underline decoration-white/30 underline-offset-4 hover:text-gold-300">Manage a booking</Link>
           </div>
           <div className="text-sm">
             <p className="text-xs font-semibold tracking-[0.25em] text-gold-400 uppercase">Visit</p>

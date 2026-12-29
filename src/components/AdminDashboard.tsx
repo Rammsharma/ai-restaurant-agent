@@ -17,7 +17,7 @@ type Overview = {
   series: { date: string; visits: number; chats: number; reservations: number }[];
   tools: { name: string; count: number }[];
   recentQuestions: { q: string; source: string; at: string }[];
-  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; table?: string; occasion?: string; notes?: string; status: string; channel: string; source: string }[];
+  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; table?: string; paidUsd: number; refundDueUsd: number; preorder: string[]; occasion?: string; notes?: string; status: string; channel: string; source: string }[];
   handoffs: { id: string; reason: string; summary: string; name?: string; contact?: string; status: string; createdAt: string }[];
 };
 
@@ -227,6 +227,11 @@ export default function AdminDashboard() {
                             </span>
                           )}
                           {(r.occasion || r.notes) && <p className="mt-0.5 text-xs text-amber-800">{[r.occasion, r.notes].filter(Boolean).join(" · ")}</p>}
+                          {r.preorder.length > 0 && <p className="mt-0.5 text-xs text-stone-600">Pre-order: {r.preorder.join(", ")}</p>}
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {r.paidUsd > 0 && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Token paid ${r.paidUsd}</span>}
+                            {r.refundDueUsd > 0 && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800">Refund due ${r.refundDueUsd}</span>}
+                          </div>
                         </td>
                         <td className="px-3 py-3 tabular-nums">{r.partySize}</td>
                         <td className="whitespace-nowrap px-3 py-3 font-mono text-xs">{r.table ?? "—"}</td>
@@ -235,7 +240,7 @@ export default function AdminDashboard() {
                           <p className="text-xs text-stone-500">{r.source}</p>
                         </td>
                         <td className="px-3 py-3">
-                          <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium capitalize">{r.status.replace("_", " ")}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${r.status === "pending_payment" ? "bg-amber-100 text-amber-800" : "bg-stone-100"}`}>{r.status === "pending_payment" ? "Awaiting token" : r.status.replace("_", " ")}</span>
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-right">
                           {r.status === "confirmed" && (

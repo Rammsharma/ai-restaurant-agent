@@ -3,7 +3,7 @@ import Image from "next/image";
 import { Suspense } from "react";
 import ReservationForm from "@/components/ReservationForm";
 import { AskOliveButton } from "@/components/Actions";
-import { POLICIES, RESERVATION_RULES, RESTAURANT } from "@/lib/restaurant";
+import { DEPOSIT_RULES, POLICIES, RESERVATION_RULES, RESTAURANT, preorderMenu } from "@/lib/restaurant";
 
 export const metadata: Metadata = {
   title: "Reserve a table",
@@ -25,7 +25,7 @@ export default function ReservePage() {
         </div>
 
         <ul className="mt-8 space-y-3 text-[15px] text-muted">
-          {[POLICIES.latePolicy, POLICIES.cancellation, POLICIES.walkIns].map((p) => (
+          {[POLICIES.latePolicy, POLICIES.cancellation, POLICIES.tokens, POLICIES.walkIns].map((p) => (
             <li key={p} className="flex gap-3">
               <span className="mt-0.5 text-gold">✦</span>
               {p}
@@ -43,7 +43,7 @@ export default function ReservePage() {
       </div>
       <div className="lg:sticky lg:top-28 lg:self-start">
         <Suspense fallback={<div className="min-h-[620px] animate-pulse rounded-[28px] border border-line bg-surface" />}>
-          <ReservationForm maxParty={RESERVATION_RULES.maxPartyOnline} phone={RESTAURANT.phone} timezone={RESTAURANT.timezone} holdPolicy={POLICIES.latePolicy} />
+          <ReservationForm maxParty={RESERVATION_RULES.maxPartyOnline} phone={RESTAURANT.phone} timezone={RESTAURANT.timezone} holdPolicy={POLICIES.latePolicy} menu={preorderMenu()} tokenNote={POLICIES.tokens} />
         </Suspense>
       </div>
     </div>
