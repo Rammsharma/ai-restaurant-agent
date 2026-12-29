@@ -3,7 +3,7 @@ import Image from "next/image";
 import { Suspense } from "react";
 import ReservationForm from "@/components/ReservationForm";
 import { AskOliveButton } from "@/components/Actions";
-import { DEPOSIT_RULES, POLICIES, RESERVATION_RULES, RESTAURANT, preorderMenu } from "@/lib/restaurant";
+import { POLICIES, RESERVATION_RULES, RESTAURANT, preorderMenu } from "@/lib/restaurant";
 
 export const metadata: Metadata = {
   title: "Reserve a table",

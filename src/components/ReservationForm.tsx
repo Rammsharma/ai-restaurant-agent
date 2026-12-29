@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { context, gaEvent } from "@/lib/client";
 import { saveBooking } from "@/lib/myBookings";
@@ -15,6 +16,10 @@ interface Confirmed { code: string; dateLabel: string; timeLabel: string; partyS
 function todayIn(tz: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
+
+// What the guest picked before being sent to log in, restored when they come back.
+const PENDING_KEY = "oe-pending-booking";
+interface Account { enabled: boolean; user: { id: string } | null; profile?: { full_name: string; mobile_number: string; email: string; customerCode: string } | null }
 
 const input = "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-fg outline-none transition focus:border-gold focus:ring-2 focus:ring-gold/20";
 
@@ -51,6 +56,9 @@ export default function ReservationForm({
   const [order, setOrder] = useState<Order>({});
   const [showFood, setShowFood] = useState(false);
   const [quoted, setQuoted] = useState<{ key: string; quote: QuoteView | null; error: string | null } | null>(null);
+  const router = useRouter();
+  const [account, setAccount] = useState<Account | null>(null);
+  const needsLogin = !!account?.enabled && !account.user;
   const lines = orderLines(order);
   const phoneOk = form.phone.replace(/\D/g, "").length >= 10;
   // Ask the server what token (if any) is due once it knows the time and phone.
@@ -100,8 +108,49 @@ export default function ReservationForm({
     };
   }, [date, party]);
 
+  // Who is booking: pre-fill from the customer's profile, and bring back a selection
+  // saved before a login/register detour.
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as { date: string; time: string; party: number; occasion?: string; notes?: string; order?: Order } | null;
+        if (saved && saved.date >= todayIn(timezone)) {
+          setDate(saved.date);
+          setParty(saved.party);
+          setPicked(saved.time);
+          setOrder(saved.order ?? {});
+          if (saved.order && Object.keys(saved.order).length) setShowFood(true);
+          setForm((f) => ({ ...f, occasion: saved.occasion ?? "", notes: saved.notes ?? "" }));
+        }
+      } catch {}
+      fetch("/api/account/me", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((a: Account) => {
+          if (cancelled) return;
+          setAccount(a);
+          if (a.user) sessionStorage.removeItem(PENDING_KEY);
+          const p = a.profile;
+          if (p) setForm((f) => ({ ...f, name: f.name || p.full_name, phone: f.phone || p.mobile_number, email: f.email || p.email }));
+        })
+        .catch(() => undefined);
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+    // Runs once on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function goLogin(to: "login" | "register" = "login") {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ date, time: picked, party, occasion: form.occasion, notes: form.notes, order }));
+    router.push(`/${to}?next=/reserve&reason=book`);
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (needsLogin) return goLogin();
     if (!time) return setError("Please pick a time.");
     setSubmitting(true);
     setError(null);
@@ -111,7 +160,8 @@ export default function ReservationForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...form, date, time, partySize: party, preorder: lines, ...context() }),
       });
-      const data = (await res.json()) as { ok: boolean; data?: Confirmed & { payment?: { payPath: string } }; error?: string; alternatives?: string[] };
+      const data = (await res.json()) as { ok: boolean; data?: Confirmed & { payment?: { payPath: string } }; error?: string; alternatives?: string[]; needsLogin?: boolean };
+      if (data.needsLogin) return goLogin();
       if (!data.ok || !data.data) {
         setError(data.error + (data.alternatives?.length ? ` Try ${data.alternatives.join(", ")}.` : ""));
         return;
@@ -152,10 +202,11 @@ export default function ReservationForm({
           )}
         </div>
         {done.tableRoom && <p className="mt-3 text-sm text-muted">{done.table?.split(" ").join(" · ")} is in the {done.tableRoom}.</p>}
-        <p className="mt-4 text-sm text-muted">Keep this code to change or cancel with Olive. {holdPolicy}</p>
+        <p className="mt-4 text-sm text-muted">{account?.user ? "It's saved in your account." : "Keep this code to change or cancel with Olive."} {holdPolicy}</p>
         <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
           <Link href={`/manage?code=${done.code}`} className="font-semibold text-gold underline underline-offset-4">Track, change or add food</Link>
-          <button onClick={() => { setDone(null); setOrder({}); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="font-semibold text-muted underline underline-offset-4">
+          {account?.user && <Link href="/account" className="font-semibold text-gold underline underline-offset-4">My bookings</Link>}
+          <button onClick={() => { setDone(null); setOrder({}); const p = account?.profile; setForm({ name: p?.full_name ?? "", phone: p?.mobile_number ?? "", email: p?.email ?? "", occasion: "", notes: "" }); }} className="font-semibold text-muted underline underline-offset-4">
             Make another booking
           </button>
         </div>
@@ -222,6 +273,24 @@ export default function ReservationForm({
         )}
       </fieldset>
 
+      {needsLogin ? (
+        <div className="mt-5 rounded-2xl border border-gold/40 bg-surface-2 p-5">
+          <p className="font-display text-2xl font-medium">Log in to book</p>
+          <p className="mt-1 text-sm text-muted">Bookings are saved to your account so you can track, change or cancel them any time. Your date, time and guests stay picked.</p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" onClick={() => goLogin("login")} className="rounded-full bg-primary px-5 py-2.5 text-xs font-semibold tracking-[0.16em] text-primary-fg uppercase transition hover:opacity-90">Log in</button>
+            <button type="button" onClick={() => goLogin("register")} className="rounded-full border border-line px-5 py-2.5 text-xs font-semibold tracking-[0.16em] uppercase transition hover:border-gold">Create account</button>
+          </div>
+        </div>
+      ) : (
+      <>
+      {account?.profile && (
+        <p className="mt-5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+          Booking as <span className="font-semibold text-fg">{account.profile.full_name}</span>
+          <span className="rounded-full border border-gold/40 px-2 py-0.5 font-mono text-[11px] text-gold">{account.profile.customerCode}</span>
+          <Link href="/account" className="underline underline-offset-4 hover:text-fg">My account</Link>
+        </p>
+      )}
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium">
           Name
@@ -250,6 +319,8 @@ export default function ReservationForm({
         Notes <span className="font-normal text-muted">(allergies, high chair, patio)</span>
         <textarea rows={2} maxLength={300} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={`${input} mt-1`} />
       </label>
+      </>
+      )}
 
       <div className="mt-5">
         <button type="button" onClick={() => setShowFood(!showFood)} aria-expanded={showFood} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left text-sm font-medium transition hover:border-gold">
@@ -267,8 +338,8 @@ export default function ReservationForm({
 
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{error}</p>}
 
-      <button type="submit" disabled={submitting || !time || party > maxParty} className="mt-6 w-full rounded-full bg-primary py-4 text-xs font-semibold uppercase tracking-[0.2em] text-primary-fg transition hover:opacity-90 disabled:opacity-40">
-        {submitting ? "Booking…" : quote && quote.amountUsd > 0 ? "Continue to pay token" : "Confirm reservation"}
+      <button type="submit" disabled={submitting || (!needsLogin && !time) || party > maxParty} className="mt-6 w-full rounded-full bg-primary py-4 text-xs font-semibold uppercase tracking-[0.2em] text-primary-fg transition hover:opacity-90 disabled:opacity-40">
+        {needsLogin ? "Log in to continue" : submitting ? "Booking…" : quote && quote.amountUsd > 0 ? "Continue to pay token" : "Confirm reservation"}
       </button>
     </form>
   );

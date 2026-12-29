@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import CustomersPanel from "./CustomersPanel";
 import TablesPanel from "./TablesPanel";
 
 type Overview = {
@@ -287,6 +288,8 @@ export default function AdminDashboard() {
             )}
           </div>
         </section>
+
+        <CustomersPanel headers={headers} />
 
         <TablesPanel headers={headers} upcoming={data.upcoming} today={today[0]?.date} />
 

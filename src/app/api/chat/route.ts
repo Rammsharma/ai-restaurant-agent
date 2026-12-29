@@ -4,6 +4,8 @@ import type { Ctx } from "@/lib/reservations";
 import { cleanSource, clientIp, json, rateLimited } from "@/lib/http";
 import { logEvent } from "@/lib/store";
 import { CURRENCIES } from "@/lib/currency";
+import { adminSupabaseEnabled } from "@/lib/supabase/admin";
+import { currentUser } from "@/lib/supabase/server";
 
 const body = z.object({
   messages: z
@@ -25,7 +27,9 @@ export async function POST(req: Request) {
   const { messages, sessionId } = parsed.data;
   if (messages[messages.length - 1].role !== "user") return json({ error: "Last message must be from the user" }, 400);
 
-  const ctx = { channel: "chat" as const, source: cleanSource(parsed.data.source), sessionId, currency: parsed.data.currency as Ctx["currency"] };
+  // A logged-in customer's chat bookings go into their account too; guests can still book.
+  const me = adminSupabaseEnabled() ? await currentUser() : null;
+  const ctx: Ctx = { channel: "chat", source: cleanSource(parsed.data.source), sessionId, currency: parsed.data.currency as Ctx["currency"], customerId: me?.user.id };
   const userTurns = messages.filter((m) => m.role === "user").length;
   if (userTurns === 1) {
     await logEvent({ type: "chat_started", sessionId, source: ctx.source, channel: "chat", meta: { firstQuestion: messages[0].content.slice(0, 140) } });

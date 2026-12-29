@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AuthNav from "@/components/AuthNav";
 import ChatWidget from "@/components/ChatWidget";
 import CurrencySelect from "@/components/CurrencySelect";
 import OfferBar from "@/components/OfferBar";
@@ -51,6 +52,7 @@ export default function SiteLayout({ children }: LayoutProps<"/">) {
               </svg>
               <span className="hidden whitespace-nowrap xl:inline">My booking</span>
             </Link>
+            <AuthNav />
             <CurrencySelect />
             <ThemeToggle className="text-fg" />
             <ReserveLink className="rounded-full bg-primary px-4 py-2.5 text-[12px] font-semibold tracking-[0.12em] text-primary-fg uppercase transition hover:opacity-90 sm:px-5 sm:text-[13px]">
@@ -62,6 +64,7 @@ export default function SiteLayout({ children }: LayoutProps<"/">) {
           <Link href="/manage" className="shrink-0 rounded-full border border-gold/50 px-3 py-1.5 text-gold transition hover:text-fg">
             My booking
           </Link>
+          <AuthNav variant="row" />
           {NAV.map((n) => (
             <Link key={n.href} href={n.href} className="shrink-0 rounded-full px-3 py-1.5 text-muted transition hover:text-fg">
               {n.label}
@@ -110,7 +113,7 @@ export default function SiteLayout({ children }: LayoutProps<"/">) {
         <div className="border-t border-white/10 px-5 py-5 text-center text-xs leading-relaxed text-[#8a8174]">
           Portfolio demo of an AI restaurant host. {RESTAURANT.name} is fictional and bookings aren&apos;t real. Photos from Unsplash.
           <br />
-          Built by Ram Kumar S. · Next.js, Gemini and MongoDB on free tiers ·{" "}
+          Built by Ram Kumar S. · Next.js, Gemini and Supabase on free tiers ·{" "}
           <Link href="/admin" className="underline underline-offset-2 hover:text-gold-300">Owner dashboard</Link>
         </div>
       </footer>

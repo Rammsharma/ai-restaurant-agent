@@ -4,6 +4,8 @@ import os from "os";
 import path from "path";
 import { MongoClient, type Db } from "mongodb";
 import { DEFAULT_TABLES, type DiningTable } from "./restaurant";
+import { sb } from "./storeSupabase";
+import { adminSupabaseEnabled } from "./supabase/admin";
 
 export type ReservationStatus = "pending_payment" | "confirmed" | "cancelled" | "seated" | "no_show";
 
@@ -18,6 +20,8 @@ export type Channel = "chat" | "form" | "whatsapp";
 export interface Reservation {
   id: string;
   code: string;
+  /** Supabase Auth user id (profiles.id) when a logged-in customer booked. */
+  customerId?: string;
   name: string;
   phone: string;
   email?: string;
@@ -128,6 +132,9 @@ async function mongo(): Promise<Db> {
 
 const mongoEnabled = () => Boolean(process.env.MONGODB_URI);
 
+// Supabase (Postgres) wins when its URL and service role key are set.
+const supa = adminSupabaseEnabled;
+
 // ---------- JSON file (local demo, no setup needed) ----------
 
 // On Vercel only /tmp is writable (and it's temporary), so set MONGODB_URI there.
@@ -169,6 +176,7 @@ const strip = <T>(doc: T & { _id?: unknown }): T => {
 // ---------- Reservations ----------
 
 export async function insertReservation(r: Reservation): Promise<void> {
+  if (supa()) return sb.insertReservation(r);
   if (mongoEnabled()) {
     await (await mongo()).collection<Reservation>("reservations").insertOne({ ...r });
     return;
@@ -177,6 +185,7 @@ export async function insertReservation(r: Reservation): Promise<void> {
 }
 
 export async function reservationsOn(date: string): Promise<Reservation[]> {
+  if (supa()) return sb.reservationsBetween(date, date);
   if (mongoEnabled()) {
     const docs = await (await mongo()).collection<Reservation>("reservations").find({ date }).toArray();
     return docs.map(strip);
@@ -185,6 +194,7 @@ export async function reservationsOn(date: string): Promise<Reservation[]> {
 }
 
 export async function reservationsBetween(from: string, to: string): Promise<Reservation[]> {
+  if (supa()) return sb.reservationsBetween(from, to);
   if (mongoEnabled()) {
     const docs = await (await mongo())
       .collection<Reservation>("reservations")
@@ -202,6 +212,7 @@ export async function reservationsBetween(from: string, to: string): Promise<Res
 
 export async function findReservationByCode(code: string): Promise<Reservation | null> {
   const c = code.trim().toUpperCase();
+  if (supa()) return sb.findByCode(c);
   if (mongoEnabled()) {
     const doc = await (await mongo()).collection<Reservation>("reservations").findOne({ code: c });
     return doc ? strip(doc) : null;
@@ -211,6 +222,7 @@ export async function findReservationByCode(code: string): Promise<Reservation |
 
 export async function updateReservation(id: string, patch: Partial<Reservation>): Promise<Reservation | null> {
   const update = { ...patch, updatedAt: new Date().toISOString() };
+  if (supa()) return sb.updateReservation(id, update);
   if (mongoEnabled()) {
     const col = (await mongo()).collection<Reservation>("reservations");
     await col.updateOne({ id }, { $set: update });
@@ -228,6 +240,7 @@ export async function updateReservation(id: string, patch: Partial<Reservation>)
 // ---------- Payments (tokens) ----------
 
 export async function insertPayment(p: Payment): Promise<void> {
+  if (supa()) return sb.insertPayment(p);
   if (mongoEnabled()) {
     await (await mongo()).collection<Payment>("payments").insertOne({ ...p });
     return;
@@ -236,6 +249,7 @@ export async function insertPayment(p: Payment): Promise<void> {
 }
 
 export async function findPayment(id: string): Promise<Payment | null> {
+  if (supa()) return sb.findPayment(id);
   if (mongoEnabled()) {
     const doc = await (await mongo()).collection<Payment>("payments").findOne({ id });
     return doc ? strip(doc) : null;
@@ -245,6 +259,7 @@ export async function findPayment(id: string): Promise<Payment | null> {
 
 /** The newest unpaid token for a booking, if any (so the guest can finish paying). */
 export async function findPendingPayment(reservationId: string): Promise<Payment | null> {
+  if (supa()) return sb.findPendingPayment(reservationId);
   if (mongoEnabled()) {
     const doc = await (await mongo()).collection<Payment>("payments").find({ reservationId, status: "pending" }).sort({ createdAt: -1 }).limit(1).next();
     return doc ? strip(doc) : null;
@@ -253,6 +268,7 @@ export async function findPendingPayment(reservationId: string): Promise<Payment
 }
 
 export async function updatePayment(id: string, patch: Partial<Payment>): Promise<Payment | null> {
+  if (supa()) return sb.updatePayment(id, patch);
   if (mongoEnabled()) {
     const col = (await mongo()).collection<Payment>("payments");
     await col.updateOne({ id }, { $set: patch });
@@ -271,6 +287,14 @@ export async function updatePayment(id: string, patch: Partial<Payment>): Promis
 
 /** The floor plan. Seeded from DEFAULT_TABLES the first time, then owned by the database. */
 export async function listTables(): Promise<DiningTable[]> {
+  if (supa()) {
+    let ts = await sb.listTables();
+    if (ts.length === 0) {
+      await sb.upsertTables(DEFAULT_TABLES.map((t) => ({ ...t })));
+      ts = await sb.listTables();
+    }
+    return sortTables(ts);
+  }
   if (mongoEnabled()) {
     const col = (await mongo()).collection<DiningTable>("tables");
     let docs = await col.find().toArray();
@@ -291,6 +315,7 @@ export async function listTables(): Promise<DiningTable[]> {
 /** Adds a table, or updates the one with the same id. */
 export async function saveTable(t: DiningTable): Promise<void> {
   await listTables(); // make sure the defaults are seeded first
+  if (supa()) return sb.upsertTables([t]);
   if (mongoEnabled()) {
     await (await mongo()).collection<DiningTable>("tables").updateOne({ id: t.id }, { $set: t }, { upsert: true });
     return;
@@ -305,6 +330,7 @@ export async function saveTable(t: DiningTable): Promise<void> {
 }
 
 export async function deleteTable(id: string): Promise<void> {
+  if (supa()) return sb.deleteTable(id);
   if (mongoEnabled()) {
     await (await mongo()).collection<DiningTable>("tables").deleteOne({ id });
     return;
@@ -318,6 +344,7 @@ const sortTables = (ts: DiningTable[]) => [...ts].sort((a, b) => a.id.localeComp
 // ---------- Handoffs ----------
 
 export async function insertHandoff(h: Handoff): Promise<void> {
+  if (supa()) return sb.insertHandoff(h);
   if (mongoEnabled()) {
     await (await mongo()).collection<Handoff>("handoffs").insertOne({ ...h });
     return;
@@ -326,6 +353,7 @@ export async function insertHandoff(h: Handoff): Promise<void> {
 }
 
 export async function listHandoffs(): Promise<Handoff[]> {
+  if (supa()) return sb.listHandoffs();
   if (mongoEnabled()) {
     const docs = await (await mongo()).collection<Handoff>("handoffs").find().sort({ createdAt: -1 }).limit(100).toArray();
     return docs.map(strip);
@@ -334,6 +362,7 @@ export async function listHandoffs(): Promise<Handoff[]> {
 }
 
 export async function resolveHandoff(id: string): Promise<void> {
+  if (supa()) return sb.resolveHandoff(id);
   if (mongoEnabled()) {
     await (await mongo()).collection<Handoff>("handoffs").updateOne({ id }, { $set: { status: "resolved" } });
     return;
@@ -349,6 +378,7 @@ export async function resolveHandoff(id: string): Promise<void> {
 export async function logEvent(e: Omit<EventRecord, "id" | "createdAt">): Promise<void> {
   const rec: EventRecord = { ...e, id: newId(), createdAt: new Date().toISOString() };
   try {
+    if (supa()) return await sb.insertEvent(rec);
     if (mongoEnabled()) {
       await (await mongo()).collection<EventRecord>("events").insertOne(rec);
       return;
@@ -364,6 +394,7 @@ export async function logEvent(e: Omit<EventRecord, "id" | "createdAt">): Promis
 }
 
 export async function eventsSince(isoDate: string): Promise<EventRecord[]> {
+  if (supa()) return sb.eventsSince(isoDate);
   if (mongoEnabled()) {
     const docs = await (await mongo()).collection<EventRecord>("events").find({ createdAt: { $gte: isoDate } }).toArray();
     return docs.map(strip);
@@ -371,4 +402,11 @@ export async function eventsSince(isoDate: string): Promise<EventRecord[]> {
   return withFile((d) => d.events.filter((e) => e.createdAt >= isoDate));
 }
 
-export const storageMode = () => (mongoEnabled() ? "MongoDB Atlas" : "Local file (.data/db.json)");
+/** A customer's bookings, newest first (Supabase only; empty otherwise). */
+export async function customerReservations(customerId: string): Promise<Reservation[]> {
+  if (supa()) return sb.customerReservations(customerId);
+  const all = await reservationsBetween("0000-01-01", "9999-12-31");
+  return all.filter((r) => r.customerId === customerId).reverse();
+}
+
+export const storageMode = () => (supa() ? "Supabase (Postgres)" : mongoEnabled() ? "MongoDB Atlas" : "Local file (.data/db.json)");

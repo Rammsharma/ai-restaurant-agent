@@ -3,6 +3,7 @@ import { z } from "zod";
 import { addDays, availability, floorOn, formatDateLong, isActive, pickTable, restaurantNow } from "./availability";
 import { DEPOSIT_RULES, MENU, RESERVATION_RULES, RESTAURANT, formatTime12 } from "./restaurant";
 import {
+  customerReservations,
   findReservationByCode,
   insertPayment,
   insertReservation,
@@ -17,6 +18,7 @@ import {
   type Reservation,
 } from "./store";
 import { sendConfirmationEmail } from "./email";
+import { DuplicateSlotError } from "./storeSupabase";
 
 export const phoneDigits = (p: string) => p.replace(/\D/g, "");
 
@@ -50,6 +52,8 @@ export interface Ctx {
   confirmable?: boolean;
   /** Chat only: the currency the guest sees prices in on the website. */
   currency?: import("./currency").CurrencyCode;
+  /** Set when a logged-in customer books (Supabase Auth user id). */
+  customerId?: string;
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; alternatives?: string[] };
@@ -83,6 +87,7 @@ export function publicView(r: Reservation) {
     preorder: r.preorder ?? [],
     preorderTotalUsd: preorderTotal(r.preorder),
     paidUsd: r.paidUsd ?? 0,
+    refundDueUsd: r.refundDueUsd ?? 0,
     status: r.status,
   };
 }
@@ -221,6 +226,29 @@ function guestProblem(mine: Reservation[], date: string, time: string): Result<n
   return null;
 }
 
+/**
+ * A logged-in customer's own bookings are checked by account, so they can be told
+ * exactly which booking already covers that time (it's theirs, so it's safe to show).
+ */
+async function customerProblem(customerId: string, date: string, time: string, excludeId?: string): Promise<Result<null> | null> {
+  const clash = (await customerReservations(customerId)).find(
+    (r) => r.id !== excludeId && r.status !== "seated" && isActive(r) && r.date === date && Math.abs(toMinutes(r.time) - toMinutes(time)) < RESERVATION_RULES.seatingMinutes,
+  );
+  if (!clash) return null;
+  const status = clash.status === "pending_payment" ? "waiting for its token" : clash.status;
+  return {
+    ok: false,
+    error: `You already have a booking at ${formatTime12(clash.time)} on ${formatDateLong(clash.date)} (reference ${clash.code}, ${status}). Open it from My account to change guests, time or food instead of booking again.`,
+  };
+}
+
+/** Expired holds can't block a new booking at the same slot (the database allows only one active). */
+async function releaseExpiredHolds(customerId: string) {
+  for (const r of await customerReservations(customerId)) {
+    if (r.status === "pending_payment" && !isActive(r)) await updateReservation(r.id, { status: "cancelled" });
+  }
+}
+
 // Runs check-then-write steps one at a time (per server instance), so two quick
 // requests can't both pass the duplicate check or both take the same table.
 let bookingQueue: Promise<unknown> = Promise.resolve();
@@ -250,6 +278,13 @@ async function createChecked(input: ReservationInput, ctx: Ctx, preview: boolean
   const problem = await slotProblem(input.date, input.time, input.partySize);
   if (problem && !problem.ok) return problem;
 
+  if (ctx.customerId) {
+    const own = await customerProblem(ctx.customerId, input.date, input.time);
+    if (own && !own.ok) {
+      if (!preview) await logEvent({ type: "duplicate_blocked", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
+      return own;
+    }
+  }
   const mine = await guestBookings(input.phone);
   const duplicate = guestProblem(mine, input.date, input.time);
   if (duplicate && !duplicate.ok) {
@@ -265,6 +300,7 @@ async function createChecked(input: ReservationInput, ctx: Ctx, preview: boolean
   const reservation: Reservation = {
     id: newId(),
     code: preview ? "OE-PREVIEW" : await uniqueCode(),
+    customerId: ctx.customerId,
     name: input.name,
     phone: input.phone,
     email: input.email || undefined,
@@ -287,7 +323,13 @@ async function createChecked(input: ReservationInput, ctx: Ctx, preview: boolean
   };
   if (preview) return { ok: true, data: { ...publicView(reservation), quote: q } };
 
-  await insertReservation(reservation);
+  try {
+    if (ctx.customerId) await releaseExpiredHolds(ctx.customerId);
+    await insertReservation(reservation);
+  } catch (e) {
+    if (e instanceof DuplicateSlotError) return { ok: false, error: "You already have an active booking at exactly that date and time. Open it from My account instead." };
+    throw e;
+  }
   await logEvent({
     type: "reservation_created",
     sessionId: ctx.sessionId,
@@ -325,7 +367,17 @@ function hoursUntil(r: Reservation): number {
 export async function cancelReservation(code: string, phoneLast4: string, ctx: Ctx): Promise<Result<PublicReservation & { refundUsd: number }>> {
   const found = await findOwnReservation(code, phoneLast4);
   if (!found.ok) return found;
-  const r = found.data;
+  return cancelFound(found.data, ctx);
+}
+
+/** Cancels a booking from the customer's account: only their own bookings. */
+export async function cancelCustomerReservation(customerId: string, code: string, ctx: Ctx): Promise<Result<PublicReservation & { refundUsd: number }>> {
+  const r = await findReservationByCode(code);
+  if (!r || r.customerId !== customerId) return { ok: false, error: "We couldn't find that booking in your account." };
+  return cancelFound(r, ctx);
+}
+
+async function cancelFound(r: Reservation, ctx: Ctx): Promise<Result<PublicReservation & { refundUsd: number }>> {
   if (r.status === "cancelled") return { ok: false, error: "That reservation is already cancelled." };
   if (r.status === "seated" || r.status === "no_show") return { ok: false, error: `That reservation is ${r.status.replace("_", " ")}, so it can't be cancelled.` };
   const refundUsd = (r.paidUsd ?? 0) > 0 && hoursUntil(r) >= DEPOSIT_RULES.refundHoursBefore ? r.paidUsd! : 0;
@@ -384,6 +436,10 @@ export async function modifyReservation(
       const problem = await slotProblem(next.date, next.time, next.partySize, r.id);
       if (problem && !problem.ok) return problem;
       // Moving this booking onto another of the guest's own bookings would double-book them.
+      if (r.customerId) {
+        const own = await customerProblem(r.customerId, next.date, next.time, r.id);
+        if (own && !own.ok) return own;
+      }
       const mine = await guestBookings(r.phone, r.id);
       if (mine.some((x) => x.date === next.date && Math.abs(toMinutes(x.time) - toMinutes(next.time)) < RESERVATION_RULES.seatingMinutes)) {
         return { ok: false, error: "There's already another reservation under this phone number around that time." };

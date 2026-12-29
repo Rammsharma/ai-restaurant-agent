@@ -1,5 +1,8 @@
 import { createReservation } from "@/lib/reservations";
 import { cleanSource, clientIp, json, rateLimited } from "@/lib/http";
+import { adminSupabaseEnabled } from "@/lib/supabase/admin";
+import { accountsEnabled } from "@/lib/supabase/config";
+import { currentUser } from "@/lib/supabase/server";
 
 // Booking from the Reserve page form (the chat agent books through its own tool).
 // With preview: true nothing is saved; the answer says what token (if any) is due.
@@ -11,12 +14,20 @@ export async function POST(req: Request) {
   const [key, limit] = preview === true ? [`quote:${clientIp(req)}`, 60] : [`book:${clientIp(req)}`, 10];
   if (rateLimited(key, limit, 10 * 60_000)) return json({ ok: false, error: "Too many attempts. Please try again later." }, 429);
 
+  // With customer accounts on, website bookings belong to a logged-in customer.
+  // (Checking prices with preview works without an account.)
+  const me = accountsEnabled() && adminSupabaseEnabled() ? await currentUser() : null;
+  if (accountsEnabled() && adminSupabaseEnabled() && !me && preview !== true) {
+    return json({ ok: false, error: "Please log in or create an account to book.", needsLogin: true }, 401);
+  }
+
   const result = await createReservation(
     input,
     {
       channel: "form",
       source: cleanSource(typeof source === "string" ? source : undefined),
       sessionId: typeof sessionId === "string" ? sessionId.slice(0, 64) : undefined,
+      customerId: me?.user.id,
     },
     { preview: preview === true },
   );
