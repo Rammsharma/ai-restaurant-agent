@@ -118,7 +118,7 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
   return (
     <div className="grid gap-8 lg:grid-cols-[360px_1fr]">
       {/* Profile */}
-      <section className="min-w-0 self-start rounded-[28px] border border-line bg-surface p-6 shadow-xl shadow-black/5 sm:p-7">
+      <section id="profile" className="min-w-0 scroll-mt-28 self-start rounded-[28px] border border-line bg-surface p-6 shadow-xl shadow-black/5 sm:p-7">
         <div className="flex items-center gap-4">
           <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full border border-gold/60 bg-surface-2 font-display text-2xl font-semibold text-gold">
             {p.full_name.charAt(0).toUpperCase()}
@@ -173,7 +173,7 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
       </section>
 
       {/* Bookings */}
-      <section className="min-w-0">
+      <section id="bookings" className="min-w-0 scroll-mt-28">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-3xl font-medium">Your bookings</h2>
           <Link href="/reserve" className="rounded-full bg-primary px-5 py-2.5 text-xs font-semibold tracking-[0.16em] text-primary-fg uppercase transition hover:opacity-90">
