@@ -35,6 +35,8 @@ export interface Ctx {
   channel: Channel;
   source: string;
   sessionId?: string;
+  /** Chat only: false when the host's previous message didn't ask the guest anything, so a "confirmed" flag can't be real. */
+  confirmable?: boolean;
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; alternatives?: string[] };

@@ -126,6 +126,11 @@ export interface ToolOutcome {
 
 const notConfirmed = { ok: false, error: "Not done yet: summarize the details and ask the guest to confirm, then call again with guest_confirmed=true." };
 
+// The model sets guest_confirmed itself, so also require that the host actually asked last turn.
+const confirmed = (flag: boolean, ctx: Ctx) => flag && ctx.confirmable !== false;
+
+const NEEDS_CONTACT = new Set(["large_party", "private_event", "lost_item"]);
+
 function info(topic: (typeof TOPICS)[number]): Record<string, unknown> {
   switch (topic) {
     case "hours":
@@ -246,7 +251,7 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
 
     case "create_reservation": {
       const r = a as z.infer<typeof schemas.create_reservation>;
-      if (!r.guest_confirmed) return { result: notConfirmed };
+      if (!confirmed(r.guest_confirmed, ctx)) return { result: notConfirmed };
       const created = await createReservation(
         { name: r.name, phone: r.phone, email: r.email, date: r.date, time: r.time, partySize: r.party_size, occasion: r.occasion, notes: r.notes },
         ctx,
@@ -263,14 +268,23 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
 
     case "cancel_reservation": {
       const { code, phone_last4, guest_confirmed } = a as z.infer<typeof schemas.cancel_reservation>;
-      if (!guest_confirmed) return { result: notConfirmed };
+      if (!confirmed(guest_confirmed, ctx)) {
+        // Check ownership before asking "shall I cancel?", so a wrong code or phone is caught first.
+        const found = await findOwnReservation(code, phone_last4);
+        if (!found.ok) return { result: { ok: false, error: found.error } };
+        return { result: { ...notConfirmed, reservation: publicView(found.data) } };
+      }
       const res = await cancelReservation(code, phone_last4, ctx);
       return res.ok ? { result: { ok: true, cancelled: res.data }, reservation: res.data } : { result: { ok: false, error: res.error } };
     }
 
     case "reschedule_reservation": {
       const r = a as z.infer<typeof schemas.reschedule_reservation>;
-      if (!r.guest_confirmed) return { result: notConfirmed };
+      if (!confirmed(r.guest_confirmed, ctx)) {
+        const found = await findOwnReservation(r.code, r.phone_last4);
+        if (!found.ok) return { result: { ok: false, error: found.error } };
+        return { result: { ...notConfirmed, current_reservation: publicView(found.data) } };
+      }
       if (r.new_date) {
         const d = checkDate(r.new_date);
         if (!d.ok) return { result: { ok: false, error: d.reason } };
@@ -283,6 +297,9 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
 
     case "escalate_to_human": {
       const h = a as z.infer<typeof schemas.escalate_to_human>;
+      if (NEEDS_CONTACT.has(h.reason) && (!h.name || !h.contact)) {
+        return { result: { ok: false, error: "Ask for the guest's name and a phone number or email first, so the team can reach them. Then call again." } };
+      }
       await insertHandoff({
         id: newId(),
         reason: h.reason,

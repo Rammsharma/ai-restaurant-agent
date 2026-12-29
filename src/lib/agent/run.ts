@@ -21,6 +21,13 @@ export interface AgentReply {
 
 const MAX_TOOL_ROUNDS = 6;
 const MAX_HISTORY = 20;
+const CALL_TIMEOUT_MS = 20_000;
+
+// Free-tier models get busy (503) or slow at peak times, so try a second model
+// before giving up instead of leaving the guest waiting.
+const models = () => [
+  ...new Set([process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", process.env.GEMINI_FALLBACK_MODEL || "gemini-flash-lite-latest"]),
+];
 
 let client: GoogleGenAI | null = null;
 const gemini = () => (client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
@@ -29,7 +36,7 @@ export const aiConfigured = () => Boolean(process.env.GEMINI_API_KEY);
 
 export async function runAgent(history: ChatMessage[], ctx: Ctx): Promise<AgentReply> {
   const started = Date.now();
-  const model = process.env.GEMINI_MODEL ?? "gemini-flash-latest";
+  let model = models()[0];
 
   if (!aiConfigured()) {
     return {
@@ -45,20 +52,16 @@ export async function runAgent(history: ChatMessage[], ctx: Ctx): Promise<AgentR
     parts: [{ text: m.content }],
   }));
 
+  // The guest can only have confirmed something if the host asked them a question last turn.
+  const lastHostMessage = [...history].reverse().find((m) => m.role === "assistant");
+  const toolCtx: Ctx = { ...ctx, confirmable: Boolean(lastHostMessage?.content.includes("?")) };
+
   const toolsUsed: string[] = [];
   let reservation: PublicReservation | undefined;
   let handoff = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const response = await gemini().models.generateContent({
-      model,
-      contents,
-      config: {
-        systemInstruction: systemPrompt(),
-        tools: [{ functionDeclarations: toolDeclarations }],
-        temperature: 0.3,
-      },
-    });
+    const response = await generate(contents, (used) => (model = used));
 
     const calls = response.functionCalls ?? [];
     if (calls.length === 0) {
@@ -83,7 +86,7 @@ export async function runAgent(history: ChatMessage[], ctx: Ctx): Promise<AgentR
       toolsUsed.push(name);
       let outcome;
       try {
-        outcome = await runTool(name, call.args, ctx);
+        outcome = await runTool(name, call.args, toolCtx);
       } catch (err) {
         console.error(`tool ${name} failed`, err);
         outcome = { result: { ok: false, error: "That system is unavailable right now. Apologize and offer the phone number." } };
@@ -103,4 +106,28 @@ export async function runAgent(history: ChatMessage[], ctx: Ctx): Promise<AgentR
     latencyMs: Date.now() - started,
     model,
   };
+}
+
+async function generate(contents: Content[], onModel: (model: string) => void) {
+  let lastError: unknown;
+  for (const model of models()) {
+    try {
+      const response = await gemini().models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction: systemPrompt(),
+          tools: [{ functionDeclarations: toolDeclarations }],
+          temperature: 0.3,
+          httpOptions: { timeout: CALL_TIMEOUT_MS },
+        },
+      });
+      onModel(model);
+      return response;
+    } catch (err) {
+      lastError = err;
+      console.warn(`model ${model} failed, trying the next one`, err instanceof Error ? err.message.slice(0, 160) : err);
+    }
+  }
+  throw lastError;
 }
