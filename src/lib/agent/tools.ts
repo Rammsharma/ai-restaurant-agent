@@ -148,7 +148,7 @@ const NEEDS_CONTACT = new Set(["large_party", "private_event", "lost_item"]);
 async function info(topic: (typeof TOPICS)[number]): Promise<Record<string, unknown>> {
   switch (topic) {
     case "hours":
-      return { timezone: RESTAURANT.timezoneLabel, weekly_hours: hoursSummary(), note: "Closed Mondays, Christmas Day and New Year's Day. Kitchen takes last reservations 1 hour before close." };
+      return { timezone: RESTAURANT.timezoneLabel, weekly_hours: hoursSummary(), note: "Open every day except Christmas Day and New Year's Day. Kitchen takes last reservations 1 hour before close." };
     case "location_parking":
       return { address: fullAddress(), neighborhood: "East Austin", parking: POLICIES.parking, accessibility: POLICIES.accessibility };
     case "contact":

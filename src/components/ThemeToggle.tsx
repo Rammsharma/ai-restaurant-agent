@@ -1,17 +1,16 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { SITE_ID } from "@/lib/theme";
+import { DARK_CLASS } from "@/lib/theme";
 
 function subscribe(onChange: () => void) {
-  const el = document.getElementById(SITE_ID);
-  if (!el) return () => {};
+  const el = document.documentElement;
   const observer = new MutationObserver(onChange);
   observer.observe(el, { attributes: true, attributeFilter: ["class"] });
   return () => observer.disconnect();
 }
 
-const isDark = () => document.getElementById(SITE_ID)?.classList.contains("dark") ?? false;
+const isDark = () => document.documentElement.classList.contains(DARK_CLASS);
 
 export default function ThemeToggle({ className = "" }: { className?: string }) {
   // null on the server: render a neutral button until the real theme is known.
@@ -19,7 +18,7 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
 
   const toggle = () => {
     const next = !isDark();
-    document.getElementById(SITE_ID)?.classList.toggle("dark", next);
+    document.documentElement.classList.toggle(DARK_CLASS, next);
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
     } catch {}

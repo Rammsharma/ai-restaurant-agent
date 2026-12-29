@@ -7,7 +7,7 @@ import UserMenu from "@/components/UserMenu";
 import { CallLink, DirectionsLink, ReserveLink } from "@/components/Actions";
 import { RESTAURANT, fullAddress, hoursSummary } from "@/lib/restaurant";
 import { ldJson, restaurantJsonLd } from "@/lib/schema";
-import { SITE_ID, THEME_INIT } from "@/lib/theme";
+import { SITE_ID } from "@/lib/theme";
 
 const NAV = [
   { href: "/menu", label: "Menu" },
@@ -20,7 +20,6 @@ const NAV = [
 export default function SiteLayout({ children }: LayoutProps<"/">) {
   return (
     <div id={SITE_ID} className="site min-h-screen font-sans" suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(restaurantJsonLd()) }} />
       <Tracker />
 

@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
-/* Dark mode follows a .dark class on the site wrapper (set before paint from the
-   saved choice or the system setting), so the owner dashboard is unaffected. */
-@custom-variant dark (&:where(.dark, .dark *));
+/* Dark mode follows a .site-dark class on <html> (set before paint by a script in the
+   root layout's <head>), so it only themes the public site, never the admin. */
+@custom-variant dark (&:where(.site-dark .site, .site-dark .site *));
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -56,7 +56,7 @@
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-.site.dark {
+.site-dark .site {
   --bg: #0e0d0b;
   --surface: #171511;
   --surface-2: #211e18;

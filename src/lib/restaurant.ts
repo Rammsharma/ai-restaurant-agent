@@ -32,7 +32,10 @@ export const WEEKLY_HOURS: Record<number, Service[]> = {
     { name: "Brunch", open: "10:30", close: "15:00" },
     { name: "Dinner", open: "17:00", close: "21:00" },
   ],
-  1: [],
+  1: [
+    { name: "Lunch", open: "11:30", close: "14:30" },
+    { name: "Dinner", open: "17:00", close: "22:00" },
+  ],
   2: [
     { name: "Lunch", open: "11:30", close: "14:30" },
     { name: "Dinner", open: "17:00", close: "22:00" },
