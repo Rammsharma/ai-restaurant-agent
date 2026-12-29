@@ -1,0 +1,172 @@
+import "server-only";
+import { z } from "zod";
+import { availability, formatDateLong } from "./availability";
+import { RESERVATION_RULES, RESTAURANT, formatTime12 } from "./restaurant";
+import {
+  findReservationByCode,
+  insertReservation,
+  logEvent,
+  newId,
+  updateReservation,
+  type Channel,
+  type Reservation,
+} from "./store";
+import { sendConfirmationEmail } from "./email";
+
+export const phoneDigits = (p: string) => p.replace(/\D/g, "");
+
+export const reservationInput = z.object({
+  name: z.string().trim().min(2, "Please share a name for the reservation.").max(80),
+  phone: z
+    .string()
+    .trim()
+    .refine((p) => phoneDigits(p).length >= 10 && phoneDigits(p).length <= 15, "Please share a valid phone number, including area code."),
+  email: z.union([z.literal(""), z.string().trim().email("That email address doesn't look right.")]).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the date format YYYY-MM-DD."),
+  time: z.string().regex(/^\d{2}:\d{2}$/, "Use the time format HH:MM (24-hour)."),
+  partySize: z.coerce.number().int().min(1, "Party size must be at least 1."),
+  occasion: z.string().trim().max(60).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export type ReservationInput = z.infer<typeof reservationInput>;
+
+export interface Ctx {
+  channel: Channel;
+  source: string;
+  sessionId?: string;
+}
+
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; alternatives?: string[] };
+
+// No 0/O/1/I so codes are easy to read out over the phone.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+async function uniqueCode(): Promise<string> {
+  for (let i = 0; i < 10; i++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(5));
+    const code = "OE-" + Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
+    if (!(await findReservationByCode(code))) return code;
+  }
+  throw new Error("Could not generate a reservation code");
+}
+
+export function publicView(r: Reservation) {
+  return {
+    code: r.code,
+    name: r.name,
+    date: r.date,
+    dateLabel: formatDateLong(r.date),
+    time: r.time,
+    timeLabel: formatTime12(r.time),
+    partySize: r.partySize,
+    occasion: r.occasion,
+    notes: r.notes,
+    status: r.status,
+  };
+}
+export type PublicReservation = ReturnType<typeof publicView>;
+
+async function slotProblem(date: string, time: string, partySize: number, excludeId?: string): Promise<Result<null> | null> {
+  if (partySize > RESERVATION_RULES.maxPartyOnline) {
+    return { ok: false, error: `Online bookings are for up to ${RESERVATION_RULES.maxPartyOnline} guests. For larger groups our events team will arrange it, so please pass this to a team member.` };
+  }
+  const avail = await availability(date, partySize, excludeId);
+  if (!avail.open) return { ok: false, error: avail.reason ?? "We can't take bookings on that date." };
+  if (!avail.slots.some((s) => s.time === time)) {
+    const target = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const nearest = [...avail.slots]
+      .sort((a, b) => Math.abs(Number(a.time.slice(0, 2)) * 60 + Number(a.time.slice(3)) - target) - Math.abs(Number(b.time.slice(0, 2)) * 60 + Number(b.time.slice(3)) - target))
+      .slice(0, 4)
+      .map((s) => s.label);
+    return {
+      ok: false,
+      error: avail.slots.length
+        ? `${formatTime12(time)} isn't available for ${partySize} on ${avail.dateLabel}.`
+        : avail.reason ?? "No tables are available that day.",
+      alternatives: nearest,
+    };
+  }
+  return null;
+}
+
+export async function createReservation(raw: unknown, ctx: Ctx): Promise<Result<PublicReservation>> {
+  const parsed = reservationInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Some details are missing." };
+  const input = parsed.data;
+
+  const problem = await slotProblem(input.date, input.time, input.partySize);
+  if (problem && !problem.ok) return problem;
+
+  const now = new Date().toISOString();
+  const reservation: Reservation = {
+    id: newId(),
+    code: await uniqueCode(),
+    name: input.name,
+    phone: input.phone,
+    email: input.email || undefined,
+    date: input.date,
+    time: input.time,
+    partySize: input.partySize,
+    occasion: input.occasion || undefined,
+    notes: input.notes || undefined,
+    status: "confirmed",
+    channel: ctx.channel,
+    source: ctx.source,
+    sessionId: ctx.sessionId,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await insertReservation(reservation);
+  await logEvent({
+    type: "reservation_created",
+    sessionId: ctx.sessionId,
+    source: ctx.source,
+    channel: ctx.channel,
+    meta: { partySize: reservation.partySize, date: reservation.date },
+  });
+  if (reservation.email) void sendConfirmationEmail(reservation).catch((e) => console.error("email failed", e));
+  return { ok: true, data: publicView(reservation) };
+}
+
+/** Looks up a booking only if the caller knows the code AND the last 4 digits of the phone number. */
+export async function findOwnReservation(code: string, phoneLast4: string): Promise<Result<Reservation>> {
+  const r = await findReservationByCode(code);
+  const last4 = phoneDigits(phoneLast4).slice(-4);
+  if (!r || last4.length !== 4 || phoneDigits(r.phone).slice(-4) !== last4) {
+    return { ok: false, error: "I couldn't find a reservation with that code and phone number. Please check both and try again." };
+  }
+  return { ok: true, data: r };
+}
+
+export async function cancelReservation(code: string, phoneLast4: string, ctx: Ctx): Promise<Result<PublicReservation>> {
+  const found = await findOwnReservation(code, phoneLast4);
+  if (!found.ok) return found;
+  if (found.data.status === "cancelled") return { ok: false, error: "That reservation is already cancelled." };
+  const updated = await updateReservation(found.data.id, { status: "cancelled" });
+  await logEvent({ type: "reservation_cancelled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
+  return { ok: true, data: publicView(updated!) };
+}
+
+export async function rescheduleReservation(
+  code: string,
+  phoneLast4: string,
+  change: { date?: string; time?: string; partySize?: number },
+  ctx: Ctx,
+): Promise<Result<PublicReservation>> {
+  const found = await findOwnReservation(code, phoneLast4);
+  if (!found.ok) return found;
+  const r = found.data;
+  if (r.status !== "confirmed") return { ok: false, error: `That reservation is ${r.status.replace("_", " ")}, so it can't be changed.` };
+
+  const date = change.date ?? r.date;
+  const time = change.time ?? r.time;
+  const partySize = change.partySize ?? r.partySize;
+  const problem = await slotProblem(date, time, partySize, r.id);
+  if (problem && !problem.ok) return problem;
+
+  const updated = await updateReservation(r.id, { date, time, partySize });
+  await logEvent({ type: "reservation_rescheduled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
+  return { ok: true, data: publicView(updated!) };
+}
+
+export const restaurantPhone = RESTAURANT.phone;

@@ -1,0 +1,224 @@
+import "server-only";
+import { promises as fs } from "fs";
+import os from "os";
+import path from "path";
+import { MongoClient, type Db } from "mongodb";
+
+export type ReservationStatus = "confirmed" | "cancelled" | "seated" | "no_show";
+export type Channel = "chat" | "form" | "whatsapp";
+
+export interface Reservation {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  email?: string;
+  date: string; // YYYY-MM-DD (restaurant local)
+  time: string; // HH:MM (restaurant local)
+  partySize: number;
+  occasion?: string;
+  notes?: string;
+  status: ReservationStatus;
+  channel: Channel;
+  source: string;
+  sessionId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Handoff {
+  id: string;
+  reason: string;
+  summary: string;
+  name?: string;
+  contact?: string;
+  channel: Channel;
+  sessionId?: string;
+  status: "open" | "resolved";
+  createdAt: string;
+}
+
+export interface EventRecord {
+  id: string;
+  type: string;
+  sessionId?: string;
+  source?: string;
+  channel?: Channel;
+  meta?: Record<string, unknown>;
+  createdAt: string;
+}
+
+interface Data {
+  reservations: Reservation[];
+  handoffs: Handoff[];
+  events: EventRecord[];
+}
+
+export const newId = () => crypto.randomUUID();
+
+// ---------- MongoDB (production) ----------
+
+const g = globalThis as unknown as { __mongo?: Promise<MongoClient> };
+
+async function mongo(): Promise<Db> {
+  if (!g.__mongo) g.__mongo = new MongoClient(process.env.MONGODB_URI!).connect();
+  const client = await g.__mongo;
+  return client.db(process.env.MONGODB_DB ?? "restaurant_agent");
+}
+
+const useMongo = () => Boolean(process.env.MONGODB_URI);
+
+// ---------- JSON file (local demo, no setup needed) ----------
+
+// On Vercel only /tmp is writable (and it's temporary), so set MONGODB_URI there.
+const dataFile = process.env.VERCEL
+  ? path.join(os.tmpdir(), "restaurant-agent-db.json")
+  : path.join(process.cwd(), ".data", "db.json");
+
+let queue: Promise<unknown> = Promise.resolve();
+
+async function readFile(): Promise<Data> {
+  try {
+    return JSON.parse(await fs.readFile(dataFile, "utf8")) as Data;
+  } catch {
+    return { reservations: [], handoffs: [], events: [] };
+  }
+}
+
+// Serialize read-modify-write so concurrent requests don't overwrite each other.
+function withFile<T>(fn: (d: Data) => T | Promise<T>, write = false): Promise<T> {
+  const run = queue.then(async () => {
+    const data = await readFile();
+    const result = await fn(data);
+    if (write) {
+      await fs.mkdir(path.dirname(dataFile), { recursive: true });
+      await fs.writeFile(dataFile, JSON.stringify(data, null, 2));
+    }
+    return result;
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+const strip = <T>(doc: T & { _id?: unknown }): T => {
+  const { _id, ...rest } = doc;
+  void _id;
+  return rest as T;
+};
+
+// ---------- Reservations ----------
+
+export async function insertReservation(r: Reservation): Promise<void> {
+  if (useMongo()) {
+    await (await mongo()).collection<Reservation>("reservations").insertOne({ ...r });
+    return;
+  }
+  await withFile((d) => void d.reservations.push(r), true);
+}
+
+export async function reservationsOn(date: string): Promise<Reservation[]> {
+  if (useMongo()) {
+    const docs = await (await mongo()).collection<Reservation>("reservations").find({ date }).toArray();
+    return docs.map(strip);
+  }
+  return withFile((d) => d.reservations.filter((r) => r.date === date));
+}
+
+export async function reservationsBetween(from: string, to: string): Promise<Reservation[]> {
+  if (useMongo()) {
+    const docs = await (await mongo())
+      .collection<Reservation>("reservations")
+      .find({ date: { $gte: from, $lte: to } })
+      .sort({ date: 1, time: 1 })
+      .toArray();
+    return docs.map(strip);
+  }
+  return withFile((d) =>
+    d.reservations
+      .filter((r) => r.date >= from && r.date <= to)
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
+  );
+}
+
+export async function findReservationByCode(code: string): Promise<Reservation | null> {
+  const c = code.trim().toUpperCase();
+  if (useMongo()) {
+    const doc = await (await mongo()).collection<Reservation>("reservations").findOne({ code: c });
+    return doc ? strip(doc) : null;
+  }
+  return withFile((d) => d.reservations.find((r) => r.code === c) ?? null);
+}
+
+export async function updateReservation(id: string, patch: Partial<Reservation>): Promise<Reservation | null> {
+  const update = { ...patch, updatedAt: new Date().toISOString() };
+  if (useMongo()) {
+    const col = (await mongo()).collection<Reservation>("reservations");
+    await col.updateOne({ id }, { $set: update });
+    const doc = await col.findOne({ id });
+    return doc ? strip(doc) : null;
+  }
+  return withFile((d) => {
+    const r = d.reservations.find((x) => x.id === id);
+    if (!r) return null;
+    Object.assign(r, update);
+    return { ...r };
+  }, true);
+}
+
+// ---------- Handoffs ----------
+
+export async function insertHandoff(h: Handoff): Promise<void> {
+  if (useMongo()) {
+    await (await mongo()).collection<Handoff>("handoffs").insertOne({ ...h });
+    return;
+  }
+  await withFile((d) => void d.handoffs.push(h), true);
+}
+
+export async function listHandoffs(): Promise<Handoff[]> {
+  if (useMongo()) {
+    const docs = await (await mongo()).collection<Handoff>("handoffs").find().sort({ createdAt: -1 }).limit(100).toArray();
+    return docs.map(strip);
+  }
+  return withFile((d) => [...d.handoffs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100));
+}
+
+export async function resolveHandoff(id: string): Promise<void> {
+  if (useMongo()) {
+    await (await mongo()).collection<Handoff>("handoffs").updateOne({ id }, { $set: { status: "resolved" } });
+    return;
+  }
+  await withFile((d) => {
+    const h = d.handoffs.find((x) => x.id === id);
+    if (h) h.status = "resolved";
+  }, true);
+}
+
+// ---------- Events (analytics) ----------
+
+export async function logEvent(e: Omit<EventRecord, "id" | "createdAt">): Promise<void> {
+  const rec: EventRecord = { ...e, id: newId(), createdAt: new Date().toISOString() };
+  try {
+    if (useMongo()) {
+      await (await mongo()).collection<EventRecord>("events").insertOne(rec);
+      return;
+    }
+    await withFile((d) => {
+      d.events.push(rec);
+      if (d.events.length > 5000) d.events.splice(0, d.events.length - 5000);
+    }, true);
+  } catch (err) {
+    // Analytics must never break the customer-facing flow.
+    console.error("logEvent failed", err);
+  }
+}
+
+export async function eventsSince(isoDate: string): Promise<EventRecord[]> {
+  if (useMongo()) {
+    const docs = await (await mongo()).collection<EventRecord>("events").find({ createdAt: { $gte: isoDate } }).toArray();
+    return docs.map(strip);
+  }
+  return withFile((d) => d.events.filter((e) => e.createdAt >= isoDate));
+}
+
+export const storageMode = () => (useMongo() ? "MongoDB Atlas" : "Local file (.data/db.json)");
