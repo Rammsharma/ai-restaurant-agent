@@ -135,3 +135,11 @@ alter table public.payments enable row level security;
 alter table public.handoffs enable row level security;
 alter table public.events enable row level security;
 alter table public.dining_tables enable row level security;
+
+-- ---------- API access ----------
+-- Explicit grants, so this works even when the project doesn't expose new tables
+-- automatically. RLS above still decides which rows each customer sees.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, update on public.profiles to authenticated;
+grant select, insert on public.bookings to authenticated;
+grant all on public.profiles, public.bookings, public.payments, public.handoffs, public.events, public.dining_tables to service_role;
