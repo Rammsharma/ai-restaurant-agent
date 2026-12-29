@@ -5,9 +5,9 @@ import { FAQS, MENU, OFFERS, POLICIES, RESTAURANT, fullAddress, hoursSummary } f
 
 export function GET() {
   const url = RESTAURANT.siteUrl;
-  const menu = ["Starters", "Wood-fired flatbreads", "Mains", "Desserts"]
+  const menu = ["Mediterranean", "Indian", "South Indian", "Indo-Chinese", "American", "Desserts", "Drinks"]
     .map((cat) => {
-      const items = MENU.filter((m) => m.category === cat)
+      const items = MENU.filter((m) => (cat === "Desserts" || cat === "Drinks" ? m.category === cat : m.cuisine === cat && m.category !== "Desserts" && m.category !== "Drinks"))
         .map((m) => `- ${m.name}, $${m.price}${m.dietary.length ? ` (${m.dietary.join(", ")})` : ""}`)
         .join("\n");
       return `### ${cat}\n${items}`;
@@ -33,6 +33,7 @@ ${hoursSummary().map((h) => `- ${h.day}: ${h.text}`).join("\n")}
 - Kids: ${POLICIES.kids}
 - Happy hour: ${POLICIES.happyHour}
 - Groups and private dining: ${POLICIES.largeParties}
+- Rooftop parties: ${POLICIES.rooftop} Packages from $45 per guest.
 - Allergies: ${POLICIES.allergies}
 
 ## Offers

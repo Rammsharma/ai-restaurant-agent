@@ -56,12 +56,13 @@ export async function runAgent(history: ChatMessage[], ctx: Ctx): Promise<AgentR
   const lastHostMessage = [...history].reverse().find((m) => m.role === "assistant");
   const toolCtx: Ctx = { ...ctx, confirmable: Boolean(lastHostMessage?.content.includes("?")) };
 
+  const prompt = systemPrompt(ctx.currency);
   const toolsUsed: string[] = [];
   let reservation: PublicReservation | undefined;
   let handoff = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const response = await generate(contents, (used) => (model = used));
+    const response = await generate(contents, prompt, (used) => (model = used));
 
     const calls = response.functionCalls ?? [];
     if (calls.length === 0) {
@@ -108,7 +109,7 @@ export async function runAgent(history: ChatMessage[], ctx: Ctx): Promise<AgentR
   };
 }
 
-async function generate(contents: Content[], onModel: (model: string) => void) {
+async function generate(contents: Content[], prompt: string, onModel: (model: string) => void) {
   let lastError: unknown;
   for (const model of models()) {
     try {
@@ -116,7 +117,7 @@ async function generate(contents: Content[], onModel: (model: string) => void) {
         model,
         contents,
         config: {
-          systemInstruction: systemPrompt(),
+          systemInstruction: prompt,
           tools: [{ functionDeclarations: toolDeclarations }],
           temperature: 0.3,
           httpOptions: { timeout: CALL_TIMEOUT_MS },

@@ -48,7 +48,7 @@ export function context() {
   return { sessionId: sessionId(), source: a.source, medium: a.medium };
 }
 
-type TrackType = "page_view" | "chat_opened" | "reserve_click" | "call_click" | "directions_click" | "menu_view";
+type TrackType = "page_view" | "chat_opened" | "reserve_click" | "call_click" | "directions_click" | "menu_view" | "currency_change" | "gallery_view" | "event_inquiry_click" | "diet_filter";
 
 /** Sends an event to our own analytics and, when configured, to GA4. */
 export function track(type: TrackType, extra: Record<string, unknown> = {}) {

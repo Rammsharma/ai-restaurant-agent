@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { context, gaEvent, track } from "@/lib/client";
+import { useCurrency } from "@/lib/useCurrency";
 
 interface Reservation {
   code: string;
@@ -93,6 +94,7 @@ export default function ChatWidget() {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, busy]);
 
+  const currency = useCurrency();
   const send = useCallback(
     async (text: string) => {
       const content = text.trim();
@@ -109,6 +111,7 @@ export default function ChatWidget() {
             // The greeting is UI only; the model starts from the guest's first message.
             messages: next.filter((m) => m !== GREETING && m.content !== GREETING.content).map(({ role, content }) => ({ role, content })),
             ...context(),
+            currency,
           }),
         });
         const data = (await res.json()) as { reply?: string; reservation?: Reservation; handoff?: boolean };
@@ -123,7 +126,7 @@ export default function ChatWidget() {
         inputRef.current?.focus();
       }
     },
-    [busy, messages],
+    [busy, messages, currency],
   );
 
   useEffect(() => {

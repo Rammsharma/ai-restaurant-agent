@@ -1,8 +1,10 @@
 import "server-only";
 import { restaurantNow, upcomingCalendar, formatDateLong } from "../availability";
 import { RESERVATION_RULES, RESTAURANT, fullAddress, formatTime12 } from "../restaurant";
+import { currencyInfo, type CurrencyCode } from "../currency";
 
-export function systemPrompt(): string {
+export function systemPrompt(currency: CurrencyCode = "USD"): string {
+  const cur = currencyInfo(currency);
   const now = restaurantNow();
   const nowTime = `${String(Math.floor(now.minutes / 60)).padStart(2, "0")}:${String(now.minutes % 60).padStart(2, "0")}`;
 
@@ -17,6 +19,9 @@ ${upcomingCalendar(21)}
 - Before naming any dish or price, call search_menu. Before stating hours, parking or policies, call get_restaurant_info.
 - Keep replies short and warm: 1 to 3 sentences, or a short bullet list for menus. No headings. Plain text with simple "-" bullets only.
 - Reply in the guest's language (English, Spanish, Hindi or any other).
+- We serve five cuisines: Mediterranean, Indian, South Indian, Indo-Chinese and American. Use search_menu with the cuisine name (e.g. "indian", "south indian", "chinese", "american") to list them.
+${currency === "USD" ? "- Prices from tools are in US dollars; quote them in $." : `- The guest is viewing prices in ${cur.label} (${currency}). Tool prices are in USD: convert at 1 USD = ${cur.rate} ${currency}, round ${currency === "INR" ? "to the nearest ₹10" : "to the nearest whole unit"}, and show the USD in brackets, e.g. "${currency === "INR" ? "₹1,870 ($22)" : `${currency} 20 ($22)`}". Bills are charged in USD.`}
+- Private parties, birthdays, anniversaries and the Rooftop (15 to 100 guests, packages per guest): use get_restaurant_info topic "large_groups_private_events", then collect name, phone, date and guest count and use escalate_to_human with reason private_event, or point them to the Rooftop page.
 
 # Reservations
 1. Collect: date, time, party size, name and phone number. Email, occasion and notes (allergies, high chair, patio) are optional; ask once, briefly.

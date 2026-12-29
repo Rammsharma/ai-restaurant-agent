@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { runAgent } from "@/lib/agent/run";
+import type { Ctx } from "@/lib/reservations";
 import { cleanSource, clientIp, json, rateLimited } from "@/lib/http";
 import { logEvent } from "@/lib/store";
+import { CURRENCIES } from "@/lib/currency";
 
 const body = z.object({
   messages: z
@@ -10,6 +12,7 @@ const body = z.object({
     .max(40),
   sessionId: z.string().max(64).optional(),
   source: z.string().max(40).optional(),
+  currency: z.enum(CURRENCIES.map((c) => c.code) as [string, ...string[]]).optional(),
 });
 
 export async function POST(req: Request) {
@@ -22,7 +25,7 @@ export async function POST(req: Request) {
   const { messages, sessionId } = parsed.data;
   if (messages[messages.length - 1].role !== "user") return json({ error: "Last message must be from the user" }, 400);
 
-  const ctx = { channel: "chat" as const, source: cleanSource(parsed.data.source), sessionId };
+  const ctx = { channel: "chat" as const, source: cleanSource(parsed.data.source), sessionId, currency: parsed.data.currency as Ctx["currency"] };
   const userTurns = messages.filter((m) => m.role === "user").length;
   if (userTurns === 1) {
     await logEvent({ type: "chat_started", sessionId, source: ctx.source, channel: "chat", meta: { firstQuestion: messages[0].content.slice(0, 140) } });

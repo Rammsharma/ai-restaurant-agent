@@ -2,23 +2,25 @@ import Image from "next/image";
 import Link from "next/link";
 import { AskOliveButton, CallLink, DirectionsLink, ReserveLink } from "@/components/Actions";
 import OfferCards from "@/components/OfferCards";
+import { ItemVegMark } from "@/components/VegMark";
+import { Price, PriceText } from "@/components/Price";
 import { FAQS, MENU, POLICIES, RESTAURANT, fullAddress, hoursSummary, menuImage } from "@/lib/restaurant";
 import { faqJsonLd, ldJson } from "@/lib/schema";
 
-const SIGNATURE_IDS = ["whipped-feta", "octopus", "spicy-lamb", "branzino", "lamb-shoulder", "baklava"];
+const SIGNATURE_IDS = ["butter-chicken", "masala-dosa", "chilli-chicken", "smash-burger", "lamb-shoulder", "chicken-biryani"];
 const signature = SIGNATURE_IDS.map((id) => MENU.find((m) => m.id === id)!).filter(Boolean);
 
 const SPACES = [
   { image: "/images/interior.jpg", title: "The Dining Room", text: "Velvet banquettes, low amber light and a view of the open hearth." },
   { image: "/images/lounge.jpg", title: "The Olive Room", text: "Private dining for up to 30, for birthdays, rehearsal dinners and team nights." },
-  { image: "/images/patio.jpg", title: "The Patio", text: "String lights, heaters in winter and a water bowl for every dog." },
+  { image: "/images/rooftop.jpg", title: "The Rooftop", text: "Skyline views for private parties of 15 to 100, with its own bar." },
   { image: "/images/bar.jpg", title: "The Bar", text: "Smoked cocktails, Greek wines and Golden Hour from 5 pm." },
 ];
 
 const FACTS = [
   ["Since 2019", "East Austin"],
-  ["Oak & olive wood", "Every dish touches the fire"],
-  ["64 seats", "Plus a dog-friendly patio"],
+  ["5 cuisines", "Tandoor, wok, grill & wood oven"],
+  ["Rooftop", "Private parties up to 100"],
   ["6 days a week", "Brunch, lunch & dinner"],
 ];
 
@@ -34,12 +36,12 @@ export default function Home() {
         <div className="mx-auto w-full max-w-7xl px-5 pt-32 pb-16 lg:px-8 lg:pb-24">
           <p className="eyebrow rise !text-gold-300">East Austin · Est. 2019</p>
           <h1 className="rise rise-2 mt-6 max-w-4xl font-display text-[clamp(3.2rem,8vw,7.5rem)] leading-[0.95] font-medium tracking-tight">
-            Mediterranean,
+            Global flavours,
             <br />
             <span className="italic text-gold-300">cooked over fire.</span>
           </h1>
           <p className="rise rise-3 mt-6 max-w-xl text-lg leading-relaxed text-white/80">
-            Mezze, wood-fired flatbreads, whole grilled fish and eight-hour lamb, served by candlelight in the heart of East Austin.
+            Butter chicken from the tandoor, dosas off the tawa, wok-fired noodles, smash burgers and Mediterranean mezze, served by candlelight in East Austin.
           </p>
           <div className="rise rise-3 mt-10 flex flex-wrap items-center gap-4">
             <ReserveLink className="rounded-full bg-gold-400 px-8 py-4 text-xs font-semibold tracking-[0.2em] text-[#14120e] uppercase transition hover:bg-gold-300">
@@ -102,13 +104,13 @@ export default function Home() {
               <article key={m.id} className="group">
                 <div className="relative aspect-[4/3] overflow-hidden rounded-[24px]">
                   <Image src={menuImage(m.id)} alt={m.name} fill sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" className="object-cover transition duration-[1.2s] group-hover:scale-[1.06]" />
-                  <span className="absolute top-4 left-4 rounded-full bg-black/45 px-3 py-1 text-[11px] font-medium tracking-[0.18em] text-white uppercase backdrop-blur">{m.category}</span>
+                  <span className="absolute top-4 left-4 rounded-full bg-black/45 px-3 py-1 text-[11px] font-medium tracking-[0.18em] text-white uppercase backdrop-blur">{m.cuisine}</span>
                 </div>
                 <div className="mt-5 flex items-baseline justify-between gap-4">
-                  <h3 className="font-display text-[28px] leading-tight font-medium">{m.name}</h3>
-                  <p className="shrink-0 font-display text-2xl text-gold">${m.price}</p>
+                  <h3 className="font-display text-[28px] leading-tight font-medium"><ItemVegMark item={m} size={15} className="mr-2 -translate-y-0.5 align-middle" />{m.name}</h3>
+                  <Price usd={m.price} className="shrink-0 font-display text-2xl text-gold" />
                 </div>
-                <p className="mt-1.5 text-[15px] leading-relaxed text-muted">{m.description}</p>
+                <p className="mt-1.5 text-[15px] leading-relaxed text-muted"><PriceText text={m.description} /></p>
               </article>
             ))}
           </div>
@@ -123,21 +125,21 @@ export default function Home() {
         <div>
           <p className="eyebrow">Our kitchen</p>
           <h2 className="mt-4 font-display text-5xl leading-[1.05] font-medium sm:text-6xl">
-            No gas. No shortcuts.
+            Five kitchens.
             <br />
-            <span className="italic text-gold">Just fire.</span>
+            <span className="italic text-gold">One fire.</span>
           </h2>
           <p className="mt-6 text-lg leading-relaxed text-muted">
-            Our hearth burns Texas post oak and olive wood from open to close. Fish is grilled whole, lamb braises for eight hours, and every flatbread blisters at 800 degrees.
+            A clay tandoor for naan and tikka, a roaring wok for Indo-Chinese, a hot tawa for dosas, an oak smoker for ribs and a wood oven for flatbreads, all burning from open to close.
           </p>
           <p className="mt-4 text-lg leading-relaxed text-muted">
-            The menu follows the Mediterranean: Greek, Levantine and Turkish dishes, built on Texas farms and olive oil we import ourselves.
+            Our chefs come from Hyderabad, Chennai, Kolkata, Athens and Austin, and they cook the food they grew up with, using Texas produce.
           </p>
           <div className="mt-10 grid grid-cols-3 gap-6 border-t border-line pt-8">
             {[
-              ["800°", "Oven temperature"],
-              ["8 hrs", "Lamb braise"],
-              ["20+", "Dishes from the fire"],
+              ["900°", "Tandoor heat"],
+              ["5", "Cuisines"],
+              ["55+", "Dishes & drinks"],
             ].map(([n, l]) => (
               <div key={l}>
                 <p className="font-display text-4xl text-gold">{n}</p>
@@ -165,6 +167,32 @@ export default function Home() {
                   <p className="mt-1 text-sm leading-relaxed text-white/70">{s.text}</p>
                 </figcaption>
               </figure>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Rooftop */}
+      <section className="relative isolate overflow-hidden">
+        <Image src="/images/rooftop-sunset.jpg" alt="Drinks on the rooftop at sunset over the city" fill sizes="100vw" className="-z-20 object-cover" />
+        <div className="hero-shade absolute inset-0 -z-10" />
+        <div className="mx-auto grid max-w-7xl items-end gap-10 px-5 py-28 text-white lg:grid-cols-[1.3fr_1fr] lg:px-8">
+          <div>
+            <p className="eyebrow !text-gold-300">The Rooftop</p>
+            <h2 className="mt-4 font-display text-5xl leading-[1.02] font-medium sm:text-7xl">
+              Your party, <span className="italic text-gold-300">with an incredible view.</span>
+            </h2>
+            <p className="mt-5 max-w-xl text-lg text-white/80">Birthdays, anniversaries, engagements and team nights above the Austin skyline. 15 to 100 guests, private bar, packages from <Price usd={45} /> per guest.</p>
+            <div className="mt-8 flex flex-wrap gap-4">
+              <Link href="/rooftop" className="rounded-full bg-gold-400 px-8 py-4 text-xs font-semibold tracking-[0.2em] text-[#14120e] uppercase transition hover:bg-gold-300">Book the Rooftop</Link>
+              <Link href="/gallery" className="rounded-full border border-white/40 px-8 py-4 text-xs font-semibold tracking-[0.2em] uppercase backdrop-blur-sm transition hover:bg-white/10">View gallery</Link>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {["/images/birthday.jpg", "/images/anniversary.jpg", "/images/rooftop-party.jpg", "/images/toast.jpg"].map((src) => (
+              <div key={src} className="relative aspect-square overflow-hidden rounded-[18px] ring-1 ring-white/20">
+                <Image src={src} alt="" fill sizes="(min-width: 1024px) 20vw, 45vw" className="object-cover" />
+              </div>
             ))}
           </div>
         </div>
@@ -241,7 +269,7 @@ export default function Home() {
           ].map(([t, d]) => (
             <div key={t} className="rounded-[20px] border border-line bg-surface p-6">
               <h3 className="font-display text-2xl font-medium">{t}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">{d}</p>
+              <p className="mt-2 text-sm leading-relaxed text-muted"><PriceText text={d} /></p>
             </div>
           ))}
         </div>
@@ -258,7 +286,7 @@ export default function Home() {
                 {f.q}
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line text-gold transition group-open:rotate-45">+</span>
               </summary>
-              <p className="mt-3 pr-12 text-[15px] leading-relaxed text-muted">{f.a}</p>
+              <p className="mt-3 pr-12 text-[15px] leading-relaxed text-muted"><PriceText text={f.a} /></p>
             </details>
           ))}
         </div>

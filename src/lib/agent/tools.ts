@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { availability, checkDate, restaurantNow } from "../availability";
-import { MENU, POLICIES, RESERVATION_RULES, RESTAURANT, activeOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
+import { MENU, POLICIES, RESERVATION_RULES, RESTAURANT, ROOFTOP_PACKAGES, activeOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
 import { cancelReservation, createReservation, findOwnReservation, publicView, rescheduleReservation, type Ctx, type PublicReservation } from "../reservations";
 import { insertHandoff, logEvent, newId } from "../store";
 
@@ -29,7 +29,7 @@ export const toolDeclarations = [
     parametersJsonSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Words to match in dish name, description or category, e.g. 'lamb', 'dessert', 'fish'." },
+        query: { type: "string", description: "Words to match in dish name, description, category or cuisine, e.g. 'lamb', 'dessert', 'indian', 'south indian', 'chinese', 'american', 'cocktail'. Add 'veg' or 'non-veg' to filter, e.g. 'veg indian', 'non-veg starters'." },
         dietary: { type: "array", items: { type: "string", enum: DIETARY }, description: "Only dishes with ALL of these labels." },
         exclude_allergens: { type: "array", items: { type: "string", enum: ALLERGENS }, description: "Hide dishes containing any of these allergens." },
         max_price: { type: "number" },
@@ -142,7 +142,13 @@ function info(topic: (typeof TOPICS)[number]): Record<string, unknown> {
     case "reservations_policy":
       return { reservations: POLICIES.reservations, walk_ins: POLICIES.walkIns, late: POLICIES.latePolicy, cancellation: POLICIES.cancellation, max_party_online: RESERVATION_RULES.maxPartyOnline };
     case "large_groups_private_events":
-      return { policy: POLICIES.largeParties, gratuity: "20% gratuity for parties of 9 or more.", how: "Use escalate_to_human with reason large_party or private_event." };
+      return {
+        policy: POLICIES.largeParties,
+        rooftop: POLICIES.rooftop,
+        rooftop_packages_usd: ROOFTOP_PACKAGES.map((p) => ({ name: p.name, price_per_guest: p.pricePerGuest, min_guests: p.minGuests, includes: p.includes })),
+        gratuity: "20% gratuity for parties of 9 or more.",
+        how: "Collect name, phone, date and guest count, then use escalate_to_human with reason private_event. Guests can also send a request on the Rooftop page.",
+      };
     case "kids_dogs_accessibility":
       return { kids: POLICIES.kids, dogs: POLICIES.dogs, accessibility: POLICIES.accessibility, dress_code: POLICIES.dressCode };
     case "happy_hour":
@@ -163,9 +169,17 @@ function info(topic: (typeof TOPICS)[number]): Record<string, unknown> {
 }
 
 function searchMenu(args: { query?: string; dietary?: Dietary[]; exclude_allergens?: Allergen[]; max_price?: number }) {
-  const words = (args.query ?? "").toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  // "veg" / "non-veg" in the query are filters, not words to match.
+  let q = (args.query ?? "").toLowerCase();
+  const nonVeg = /\bnon[\s-]?veg(etarian)?\b/.test(q);
+  q = q.replace(/\bnon[\s-]?veg(etarian)?\b/g, " ");
+  const veg = /\b(pure\s*)?veg(etarian)?\b/.test(q);
+  q = q.replace(/\b(pure\s*)?veg(etarian)?\b/g, " ");
+  const words = q.split(/\W+/).filter((w) => w.length > 2 && w !== "dishes" && w !== "food");
   const items = MENU.filter((m) => {
-    const text = `${m.name} ${m.description} ${m.category}`.toLowerCase();
+    const isVeg = m.dietary.includes("vegetarian");
+    if ((veg && !isVeg) || (nonVeg && isVeg)) return false;
+    const text = `${m.name} ${m.description} ${m.category} ${m.cuisine} ${m.cuisine === "Indo-Chinese" ? "chinese" : ""}`.toLowerCase();
     if (words.length && !words.some((w) => text.includes(w) || text.includes(w.replace(/s$/, "")))) return false;
     if (args.dietary?.some((d) => !m.dietary.includes(d))) return false;
     if (args.exclude_allergens?.some((a) => m.allergens.includes(a))) return false;
@@ -176,6 +190,8 @@ function searchMenu(args: { query?: string; dietary?: Dietary[]; exclude_allerge
     count: items.length,
     items: items.map((m) => ({
       name: m.name,
+      cuisine: m.cuisine,
+      veg: m.dietary.includes("vegetarian"),
       category: m.category,
       price: `$${m.price}`,
       description: m.description,

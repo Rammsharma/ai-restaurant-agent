@@ -38,6 +38,8 @@ export interface Ctx {
   sessionId?: string;
   /** Chat only: false when the host's previous message didn't ask the guest anything, so a "confirmed" flag can't be real. */
   confirmable?: boolean;
+  /** Chat only: the currency the guest sees prices in on the website. */
+  currency?: import("./currency").CurrencyCode;
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; alternatives?: string[] };

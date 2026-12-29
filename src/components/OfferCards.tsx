@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { AskOliveButton, ReserveLink } from "@/components/Actions";
+import { PriceText } from "@/components/Price";
 import { activeOffers } from "@/lib/restaurant";
 import { useToday } from "@/lib/useToday";
 
@@ -22,7 +23,7 @@ export default function OfferCards() {
             </span>
             <h3 className="mt-4 font-display text-4xl leading-tight font-medium sm:text-5xl">{lead.title}</h3>
             <p className="mt-2 text-sm tracking-wide text-gold-300">{lead.when}</p>
-            <p className="mt-3 max-w-md text-[15px] leading-relaxed text-white/85">{lead.detail}</p>
+            <p className="mt-3 max-w-md text-[15px] leading-relaxed text-white/85"><PriceText text={lead.detail} /></p>
             <div className="mt-6 flex flex-wrap gap-3">
               <ReserveLink className="rounded-full bg-gold-400 px-6 py-3 text-xs font-semibold tracking-[0.18em] text-[#14120e] uppercase transition hover:bg-gold-300">Reserve now</ReserveLink>
               <AskOliveButton prefill={`Tell me about the ${lead.title} offer`} className="rounded-full border border-white/40 px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase transition hover:bg-white/10">
@@ -40,7 +41,7 @@ export default function OfferCards() {
           <div className="flex flex-col justify-center p-6">
             <p className="text-[11px] font-semibold tracking-[0.22em] text-gold uppercase">{o.when}</p>
             <h3 className="mt-2 font-display text-[28px] leading-tight font-medium">{o.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-muted">{o.detail}</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted"><PriceText text={o.detail} /></p>
           </div>
         </article>
       ))}
