@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#e2703a"/>
+      <stop offset="0.55" stop-color="#e89a4f"/>
+      <stop offset="1" stop-color="#e3c891"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#14120e"/>
+  <!-- Ember: the flame -->
+  <path d="M32 9c2.5 7.5 11.5 12.5 11.5 24.5A11.5 11.5 0 0 1 20.5 33.5c0-5.5 2.6-9 5.2-11.8.3 3.6 1.9 6 4.1 7.2C29.2 21.6 30 15 32 9z" fill="url(#flame)"/>
+  <path d="M32.6 27.5c1.4 3.8 5.4 6 5.4 11A6 6 0 0 1 26 38.5c0-3 1.5-4.8 3.2-6.2.4 1.7 1.4 2.8 2.6 3.2-.5-2.8-.3-5.4.8-8z" fill="#fff3dc" opacity=".9"/>
+  <!-- Olive: a leaf under the flame -->
+  <path d="M15 53c6-7.5 16.5-9.5 34-5.5-9.5 6.8-24 9.2-34 5.5z" fill="#8a9a52"/>
+  <path d="M17 52.6c9-2.6 18-3.6 29.5-4.6" stroke="#14120e" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".55"/>
+</svg>
