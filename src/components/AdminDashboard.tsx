@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import TablesPanel from "./TablesPanel";
 
 type Overview = {
   rangeDays: number;
@@ -16,7 +17,7 @@ type Overview = {
   series: { date: string; visits: number; chats: number; reservations: number }[];
   tools: { name: string; count: number }[];
   recentQuestions: { q: string; source: string; at: string }[];
-  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; occasion?: string; notes?: string; status: string; channel: string; source: string }[];
+  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; table?: string; occasion?: string; notes?: string; status: string; channel: string; source: string }[];
   handoffs: { id: string; reason: string; summary: string; name?: string; contact?: string; status: string; createdAt: string }[];
 };
 
@@ -204,6 +205,7 @@ export default function AdminDashboard() {
                       <th className="px-5 py-2 font-medium">When</th>
                       <th className="px-3 py-2 font-medium">Guest</th>
                       <th className="px-3 py-2 font-medium">Size</th>
+                      <th className="px-3 py-2 font-medium">Table</th>
                       <th className="px-3 py-2 font-medium">Booked via</th>
                       <th className="px-3 py-2 font-medium">Status</th>
                       <th className="px-3 py-2" />
@@ -227,6 +229,7 @@ export default function AdminDashboard() {
                           {(r.occasion || r.notes) && <p className="mt-0.5 text-xs text-amber-800">{[r.occasion, r.notes].filter(Boolean).join(" · ")}</p>}
                         </td>
                         <td className="px-3 py-3 tabular-nums">{r.partySize}</td>
+                        <td className="whitespace-nowrap px-3 py-3 font-mono text-xs">{r.table ?? "—"}</td>
                         <td className="px-3 py-3">
                           <p className="capitalize">{r.channel}</p>
                           <p className="text-xs text-stone-500">{r.source}</p>
@@ -279,6 +282,8 @@ export default function AdminDashboard() {
             )}
           </div>
         </section>
+
+        <TablesPanel headers={headers} upcoming={data.upcoming} today={today[0]?.date} />
 
         <section className="grid gap-6 lg:grid-cols-3">
           {/* Sources */}

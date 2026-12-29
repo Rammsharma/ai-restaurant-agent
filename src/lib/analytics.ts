@@ -109,7 +109,7 @@ export async function overview(days = 30) {
     recentQuestions: questions.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10),
     upcoming: upcoming.map((r) => ({
       id: r.id, code: r.code, name: r.name, phone: r.phone, email: r.email, date: r.date, time: r.time,
-      partySize: r.partySize, occasion: r.occasion, notes: r.notes, status: r.status, channel: r.channel, source: r.source,
+      partySize: r.partySize, table: r.table, occasion: r.occasion, notes: r.notes, status: r.status, channel: r.channel, source: r.source,
     })),
     handoffs: allHandoffs.slice(0, 30),
   };

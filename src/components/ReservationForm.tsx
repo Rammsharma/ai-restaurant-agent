@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { context, gaEvent } from "@/lib/client";
 
-interface Slot { time: string; label: string; service: string }
-interface Confirmed { code: string; dateLabel: string; timeLabel: string; partySize: number; name: string }
+// Slots, labels ("Only 2 left") and the assigned table all come from the server.
+interface Slot { time: string; label: string; service: string; tablesLeft: number; status: "available" | "few" | "full"; note: string }
+interface Confirmed { code: string; dateLabel: string; timeLabel: string; partySize: number; name: string; table?: string; tableRoom?: string }
 
 function todayIn(tz: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -12,8 +13,8 @@ function todayIn(tz: string) {
 
 const input = "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-fg outline-none transition focus:border-gold focus:ring-2 focus:ring-gold/20";
 
-export default function ReservationForm({ maxParty, phone }: { maxParty: number; phone: string }) {
-  const [date, setDate] = useState(() => todayIn("America/Chicago"));
+export default function ReservationForm({ maxParty, phone, timezone, holdPolicy }: { maxParty: number; phone: string; timezone: string; holdPolicy: string }) {
+  const [date, setDate] = useState(() => todayIn(timezone));
   const [party, setParty] = useState(2);
   const [loaded, setLoaded] = useState<{ key: string; slots: Slot[]; reason: string | null } | null>(null);
   const [picked, setPicked] = useState("");
@@ -22,7 +23,7 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
   const slots = loadingSlots ? [] : loaded!.slots;
   const reason = loadingSlots ? null : loaded!.reason;
   // A picked time only counts if it's still offered for the current date and party size.
-  const time = slots.some((s) => s.time === picked) ? picked : "";
+  const time = slots.some((s) => s.time === picked && s.tablesLeft > 0) ? picked : "";
   const setTime = setPicked;
   const [form, setForm] = useState({ name: "", phone: "", email: "", occasion: "", notes: "" });
   const [error, setError] = useState<string | null>(null);
@@ -35,8 +36,10 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
     const k = `${date}|${party}`;
     fetch(`/api/availability?date=${date}&party=${party}`)
       .then((r) => r.json())
-      .then((d: { slots: Slot[]; reason?: string }) => {
-        if (!cancelled) setLoaded({ key: k, slots: d.slots ?? [], reason: d.reason ?? null });
+      .then((d: { slots: Slot[]; allSlots?: Slot[]; reason?: string }) => {
+        // Show full times too (disabled) when at least one time is still open.
+        const shown = d.slots?.length ? (d.allSlots ?? d.slots) : [];
+        if (!cancelled) setLoaded({ key: k, slots: shown, reason: d.reason ?? null });
       })
       .catch(() => {
         if (!cancelled) setLoaded({ key: k, slots: [], reason: "Couldn't load times. Please try again." });
@@ -77,8 +80,20 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-gold">You&apos;re booked</p>
         <h2 className="mt-2 font-display text-4xl font-medium">{done.dateLabel} at {done.timeLabel}</h2>
         <p className="mt-2 text-muted">Table for {done.partySize} under {done.name}.</p>
-        <p className="mt-4 inline-block rounded-xl border border-gold/40 bg-surface-2 px-4 py-2 font-mono text-lg font-semibold text-gold">{done.code}</p>
-        <p className="mt-4 text-sm text-muted">Keep this code to change or cancel with Olive. We hold tables for 15 minutes.</p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <div className="rounded-xl border border-gold/40 bg-surface-2 px-4 py-2">
+            <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">Booking code</p>
+            <p className="font-mono text-lg font-semibold text-gold">{done.code}</p>
+          </div>
+          {done.table && (
+            <div className="rounded-xl border border-gold/40 bg-surface-2 px-4 py-2">
+              <p className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">Your table</p>
+              <p className="font-mono text-lg font-semibold text-gold">{done.table}</p>
+            </div>
+          )}
+        </div>
+        {done.tableRoom && <p className="mt-3 text-sm text-muted">{done.table?.split(" ").join(" · ")} is in the {done.tableRoom}.</p>}
+        <p className="mt-4 text-sm text-muted">Keep this code to change or cancel with Olive. {holdPolicy}</p>
         <button onClick={() => { setDone(null); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="mt-6 font-semibold text-gold underline underline-offset-4">
           Make another booking
         </button>
@@ -91,7 +106,7 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium">
           Date
-          <input type="date" required value={date} min={todayIn("America/Chicago")} onChange={(e) => setDate(e.target.value)} className={`${input} mt-1`} />
+          <input type="date" required value={date} min={todayIn(timezone)} onChange={(e) => setDate(e.target.value)} className={`${input} mt-1`} />
         </label>
         <label className="text-sm font-medium">
           Guests
@@ -108,17 +123,35 @@ export default function ReservationForm({ maxParty, phone }: { maxParty: number;
           <p className="mt-2 text-sm text-muted">Checking tables…</p>
         ) : slots.length ? (
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-            {slots.map((s) => (
-              <button
-                type="button"
-                key={s.time}
-                onClick={() => setTime(s.time)}
-                aria-pressed={time === s.time}
-                className={`rounded-xl border px-2 py-2 text-sm font-medium transition ${time === s.time ? "border-primary bg-primary text-primary-fg" : "border-line hover:border-gold"}`}
-              >
-                {s.label}
-              </button>
-            ))}
+            {slots.map((s) => {
+              const full = s.tablesLeft === 0;
+              return (
+                <button
+                  type="button"
+                  key={s.time}
+                  disabled={full}
+                  onClick={() => setTime(s.time)}
+                  aria-pressed={time === s.time}
+                  aria-label={`${s.label}, ${s.note}`}
+                  className={`flex flex-col items-center rounded-xl border px-2 py-2 transition ${
+                    full
+                      ? "cursor-not-allowed border-line/60 opacity-45"
+                      : time === s.time
+                        ? "border-primary bg-primary text-primary-fg"
+                        : "border-line hover:border-gold"
+                  }`}
+                >
+                  <span className={`text-sm font-medium ${full ? "line-through" : ""}`}>{s.label}</span>
+                  <span
+                    className={`mt-0.5 text-[10px] font-semibold tracking-wide ${
+                      time === s.time && !full ? "opacity-80" : s.status === "few" ? "text-amber-600 dark:text-amber-400" : s.status === "full" ? "text-muted" : "text-emerald-700 dark:text-emerald-400"
+                    }`}
+                  >
+                    {s.note}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <p className="mt-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-fg">

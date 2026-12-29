@@ -1,6 +1,6 @@
 import "server-only";
-import { CLOSED_DATES, DAY_NAMES, RESERVATION_RULES, RESTAURANT, WEEKLY_HOURS, formatTime12 } from "./restaurant";
-import { reservationsOn, type Reservation } from "./store";
+import { CLOSED_DATES, DAY_NAMES, RESERVATION_RULES, RESTAURANT, WEEKLY_HOURS, formatTime12, tableFits, type DiningTable } from "./restaurant";
+import { listTables, reservationsOn, type Reservation } from "./store";
 
 const toMin = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
@@ -63,15 +63,58 @@ export function slotsFor(date: string): { time: string; service: string }[] {
   return out;
 }
 
-function coversOverlapping(reservations: Reservation[], startMin: number): number {
-  const end = startMin + RESERVATION_RULES.seatingMinutes;
-  return reservations
-    .filter((r) => r.status === "confirmed" || r.status === "seated")
-    .filter((r) => {
-      const rs = toMin(r.time);
-      return rs < end && startMin < rs + RESERVATION_RULES.seatingMinutes;
-    })
-    .reduce((sum, r) => sum + r.partySize, 0);
+const overlaps = (a: string, b: string) => Math.abs(toMin(a) - toMin(b)) < RESERVATION_RULES.seatingMinutes;
+const isActive = (r: Reservation) => r.status === "confirmed" || r.status === "seated";
+
+/** Everything needed to work out tables for one date: the floor plan and that day's bookings. */
+export interface Floor {
+  tables: DiningTable[];
+  bookings: Reservation[];
+}
+
+export async function floorOn(date: string, excludeReservationId?: string): Promise<Floor> {
+  const [tables, bookings] = await Promise.all([listTables(), reservationsOn(date)]);
+  return { tables: tables.filter((t) => t.active), bookings: bookings.filter((r) => isActive(r) && r.id !== excludeReservationId) };
+}
+
+/**
+ * Which table each booking holds. Bookings saved with a table keep it; older ones
+ * without a table get the best free fit, in time order, so counts stay honest.
+ */
+function tablePlan({ tables, bookings }: Floor): Map<string, string> {
+  const plan = new Map<string, string>();
+  for (const r of bookings) if (r.table && tables.some((t) => t.id === r.table)) plan.set(r.id, r.table);
+  for (const r of [...bookings].filter((x) => !plan.has(x.id)).sort((a, b) => a.time.localeCompare(b.time))) {
+    const t = free({ tables, bookings }, plan, r.time, (x) => x.seats >= r.partySize)[0];
+    if (t) plan.set(r.id, t.id);
+  }
+  return plan;
+}
+
+/** Tables free for the whole seating at this time that pass the test, smallest first. */
+function free(floor: Floor, plan: Map<string, string>, time: string, test: (t: DiningTable) => boolean): DiningTable[] {
+  const busy = new Set(floor.bookings.filter((r) => plan.has(r.id) && overlaps(r.time, time)).map((r) => plan.get(r.id)!));
+  return floor.tables
+    .filter((t) => !busy.has(t.id) && test(t))
+    .sort((a, b) => a.seats - b.seats || a.id.localeCompare(b.id, "en", { numeric: true }));
+}
+
+/** Free tables that suit the party at this time, best fit first. */
+export function suitableTables(floor: Floor, time: string, party: number): DiningTable[] {
+  return free(floor, tablePlan(floor), time, (t) => tableFits(t, party));
+}
+
+/** The table for a booking: the preferred one (e.g. its current table) if it still suits, else the best fit. */
+export function pickTable(floor: Floor, time: string, party: number, preferred?: string): DiningTable | null {
+  const options = suitableTables(floor, time, party);
+  return options.find((t) => t.id === preferred) ?? options[0] ?? null;
+}
+
+/** What the guest sees on a time button. Worded here so every screen and Olive say the same thing. */
+function slotNote(tablesLeft: number): { status: Slot["status"]; note: string } {
+  if (tablesLeft === 0) return { status: "full", note: "Full" };
+  if (tablesLeft <= RESERVATION_RULES.fewTablesLeft) return { status: "few", note: `Only ${tablesLeft} left` };
+  return { status: "available", note: "Available" };
 }
 
 export type DateCheck = { ok: true } | { ok: false; reason: string };
@@ -93,27 +136,45 @@ export interface AvailabilityResult {
   partySize: number;
   open: boolean;
   reason?: string;
-  slots: { time: string; label: string; service: string }[];
+  /** Times that can take the party; tablesLeft is how many suitable tables are free. */
+  slots: Slot[];
+  /** Every time that day, including full ones (tablesLeft 0), for showing a complete grid. */
+  allSlots: Slot[];
+}
+
+export interface Slot {
+  time: string;
+  label: string;
+  service: string;
+  tablesLeft: number;
+  status: "available" | "few" | "full";
+  /** Ready-to-show text: "Available", "Only 2 left" or "Full". */
+  note: string;
 }
 
 /** Times that can take a party of this size, accounting for existing bookings and lead time. */
 export async function availability(date: string, partySize: number, excludeReservationId?: string): Promise<AvailabilityResult> {
   const base = { date, dateLabel: isValidDate(date) ? formatDateLong(date) : date, partySize };
   const check = checkDate(date);
-  if (!check.ok) return { ...base, open: false, reason: check.reason, slots: [] };
+  if (!check.ok) return { ...base, open: false, reason: check.reason, slots: [], allSlots: [] };
 
-  const existing = (await reservationsOn(date)).filter((r) => r.id !== excludeReservationId);
+  const floor = await floorOn(date, excludeReservationId);
+  const plan = tablePlan(floor);
   const now = restaurantNow();
-  const slots = slotsFor(date)
+  const allSlots: Slot[] = slotsFor(date)
     .filter((s) => date !== now.date || toMin(s.time) >= now.minutes + RESERVATION_RULES.minLeadMinutes)
-    .filter((s) => coversOverlapping(existing, toMin(s.time)) + partySize <= RESERVATION_RULES.reservableCovers)
-    .map((s) => ({ time: s.time, label: formatTime12(s.time), service: s.service }));
+    .map((s) => {
+      const tablesLeft = free(floor, plan, s.time, (t) => tableFits(t, partySize)).length;
+      return { time: s.time, label: formatTime12(s.time), service: s.service, tablesLeft, ...slotNote(tablesLeft) };
+    });
+  const slots = allSlots.filter((s) => s.tablesLeft > 0);
 
   return {
     ...base,
     open: true,
     reason: slots.length ? undefined : "We're fully booked for that party size on this date. Walk-ins are welcome at the bar and patio.",
     slots,
+    allSlots,
   };
 }
 

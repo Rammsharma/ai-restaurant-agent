@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { addDays, availability, formatDateLong, restaurantNow } from "./availability";
+import { addDays, availability, floorOn, formatDateLong, pickTable, restaurantNow } from "./availability";
 import { RESERVATION_RULES, RESTAURANT, formatTime12 } from "./restaurant";
 import {
   findReservationByCode,
@@ -64,6 +64,8 @@ export function publicView(r: Reservation) {
     time: r.time,
     timeLabel: formatTime12(r.time),
     partySize: r.partySize,
+    table: r.table,
+    tableRoom: r.tableRoom,
     occasion: r.occasion,
     notes: r.notes,
     status: r.status,
@@ -130,26 +132,19 @@ async function guestProblem(phone: string, date: string, time: string, excludeId
   return null;
 }
 
-// Runs check-then-write steps for the same phone one at a time, so two quick
-// requests can't both pass the duplicate check (per server instance).
-const phoneLocks = new Map<string, Promise<unknown>>();
-async function withPhoneLock<T>(phone: string, fn: () => Promise<T>): Promise<T> {
-  const key = phoneDigits(phone).slice(-10);
-  const previous = phoneLocks.get(key) ?? Promise.resolve();
-  const run = previous.then(fn, fn);
-  const settled = run.catch(() => undefined);
-  phoneLocks.set(key, settled);
-  try {
-    return await run;
-  } finally {
-    if (phoneLocks.get(key) === settled) phoneLocks.delete(key);
-  }
+// Runs check-then-write steps one at a time (per server instance), so two quick
+// requests can't both pass the duplicate check or both take the same table.
+let bookingQueue: Promise<unknown> = Promise.resolve();
+function withBookingLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = bookingQueue.then(fn, fn);
+  bookingQueue = run.catch(() => undefined);
+  return run;
 }
 
 export async function createReservation(raw: unknown, ctx: Ctx): Promise<Result<PublicReservation>> {
   const parsed = reservationInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Some details are missing." };
-  return withPhoneLock(parsed.data.phone, () => createChecked(parsed.data, ctx));
+  return withBookingLock(() => createChecked(parsed.data, ctx));
 }
 
 async function createChecked(input: z.infer<typeof reservationInput>, ctx: Ctx): Promise<Result<PublicReservation>> {
@@ -162,6 +157,9 @@ async function createChecked(input: z.infer<typeof reservationInput>, ctx: Ctx):
     return duplicate;
   }
 
+  const table = pickTable(await floorOn(input.date), input.time, input.partySize);
+  if (!table) return { ok: false, error: `${formatTime12(input.time)} just filled up for ${input.partySize}. Please pick another time.` };
+
   const now = new Date().toISOString();
   const reservation: Reservation = {
     id: newId(),
@@ -172,6 +170,8 @@ async function createChecked(input: z.infer<typeof reservationInput>, ctx: Ctx):
     date: input.date,
     time: input.time,
     partySize: input.partySize,
+    table: table.id,
+    tableRoom: table.room,
     occasion: input.occasion || undefined,
     notes: input.notes || undefined,
     status: "confirmed",
@@ -226,14 +226,17 @@ export async function rescheduleReservation(
   const date = change.date ?? r.date;
   const time = change.time ?? r.time;
   const partySize = change.partySize ?? r.partySize;
-  return withPhoneLock(r.phone, async () => {
+  return withBookingLock(async () => {
     const problem = await slotProblem(date, time, partySize, r.id);
     if (problem && !problem.ok) return problem;
     // Moving this booking onto another of the guest's own bookings would double-book them.
     const duplicate = await guestProblem(r.phone, date, time, r.id);
     if (duplicate && !duplicate.ok) return duplicate;
 
-    const updated = await updateReservation(r.id, { date, time, partySize });
+    // Keep the same table if it still suits and is free; otherwise move to the best free one.
+    const table = pickTable(await floorOn(date, r.id), time, partySize, r.table);
+    if (!table) return { ok: false, error: `${formatTime12(time)} isn't available for ${partySize} on ${formatDateLong(date)}.` };
+    const updated = await updateReservation(r.id, { date, time, partySize, table: table.id, tableRoom: table.room });
     await logEvent({ type: "reservation_rescheduled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
     return { ok: true, data: publicView(updated!) };
   });

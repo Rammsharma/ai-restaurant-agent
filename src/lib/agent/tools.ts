@@ -263,7 +263,8 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
           party_size,
           ...(res.reason ? { reason: res.reason } : {}),
           preferred_time_available: preferred_time ? res.slots.some((x) => x.time === preferred_time) : undefined,
-          available_times: slots.slice(0, 8).map((x) => ({ time: x.time, label: x.label, service: x.service })),
+          available_times: slots.slice(0, 8).map((x) => ({ time: x.time, label: x.label, service: x.service, availability: x.note })),
+          full_times: res.allSlots.filter((x) => x.tablesLeft === 0).map((x) => x.label),
           total_available: res.slots.length,
         },
       };

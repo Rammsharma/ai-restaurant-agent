@@ -43,7 +43,7 @@ export default function ReservePage() {
       </div>
       <div className="lg:sticky lg:top-28 lg:self-start">
         <Suspense fallback={<div className="min-h-[620px] animate-pulse rounded-[28px] border border-line bg-surface" />}>
-          <ReservationForm maxParty={RESERVATION_RULES.maxPartyOnline} phone={RESTAURANT.phone} />
+          <ReservationForm maxParty={RESERVATION_RULES.maxPartyOnline} phone={RESTAURANT.phone} timezone={RESTAURANT.timezone} holdPolicy={POLICIES.latePolicy} />
         </Suspense>
       </div>
     </div>

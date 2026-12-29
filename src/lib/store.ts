@@ -3,6 +3,7 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { MongoClient, type Db } from "mongodb";
+import { DEFAULT_TABLES, type DiningTable } from "./restaurant";
 
 export type ReservationStatus = "confirmed" | "cancelled" | "seated" | "no_show";
 export type Channel = "chat" | "form" | "whatsapp";
@@ -16,6 +17,10 @@ export interface Reservation {
   date: string; // YYYY-MM-DD (restaurant local)
   time: string; // HH:MM (restaurant local)
   partySize: number;
+  /** Assigned table, e.g. "R1 T4" (Room 1, Table 4). */
+  table?: string;
+  /** Room name when the table was assigned, so it reads right even if the floor changes. */
+  tableRoom?: string;
   occasion?: string;
   notes?: string;
   status: ReservationStatus;
@@ -52,6 +57,7 @@ interface Data {
   reservations: Reservation[];
   handoffs: Handoff[];
   events: EventRecord[];
+  tables?: DiningTable[];
 }
 
 export const newId = () => crypto.randomUUID();
@@ -164,6 +170,54 @@ export async function updateReservation(id: string, patch: Partial<Reservation>)
     return { ...r };
   }, true);
 }
+
+// ---------- Tables (floor plan) ----------
+
+/** The floor plan. Seeded from DEFAULT_TABLES the first time, then owned by the database. */
+export async function listTables(): Promise<DiningTable[]> {
+  if (mongoEnabled()) {
+    const col = (await mongo()).collection<DiningTable>("tables");
+    let docs = await col.find().toArray();
+    if (docs.length === 0) {
+      await col.insertMany(DEFAULT_TABLES.map((t) => ({ ...t })));
+      docs = await col.find().toArray();
+    }
+    return sortTables(docs.map(strip));
+  }
+  const stored = await withFile((d) => d.tables);
+  if (stored?.length) return sortTables(stored);
+  return withFile((d) => {
+    if (!d.tables?.length) d.tables = DEFAULT_TABLES.map((t) => ({ ...t }));
+    return sortTables(d.tables);
+  }, true);
+}
+
+/** Adds a table, or updates the one with the same id. */
+export async function saveTable(t: DiningTable): Promise<void> {
+  await listTables(); // make sure the defaults are seeded first
+  if (mongoEnabled()) {
+    await (await mongo()).collection<DiningTable>("tables").updateOne({ id: t.id }, { $set: t }, { upsert: true });
+    return;
+  }
+  await withFile((d) => {
+    const tables = d.tables ?? [];
+    const i = tables.findIndex((x) => x.id === t.id);
+    if (i >= 0) tables[i] = t;
+    else tables.push(t);
+    d.tables = tables;
+  }, true);
+}
+
+export async function deleteTable(id: string): Promise<void> {
+  if (mongoEnabled()) {
+    await (await mongo()).collection<DiningTable>("tables").deleteOne({ id });
+    return;
+  }
+  await withFile((d) => void (d.tables = (d.tables ?? []).filter((t) => t.id !== id)), true);
+}
+
+// "R1 T2" before "R1 T10" before "R2 T1".
+const sortTables = (ts: DiningTable[]) => [...ts].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
 
 // ---------- Handoffs ----------
 

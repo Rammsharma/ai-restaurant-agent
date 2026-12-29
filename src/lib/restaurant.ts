@@ -68,13 +68,33 @@ export const RESERVATION_RULES = {
   slotMinutes: 30,
   seatingMinutes: 90,
   lastSeatingBeforeCloseMinutes: 60,
-  // Seats released for reservations per overlapping 90-minute window.
-  // The rest are kept for walk-ins at the bar and patio.
-  reservableCovers: 28,
+  // "Only N left" shows on a time when this many suitable tables or fewer are free.
+  fewTablesLeft: 3,
   // One guest (phone number) can't hold overlapping tables, and can hold at most
   // this many upcoming reservations at once.
   maxActivePerGuest: 3,
 };
+
+export interface DiningTable {
+  /** Short code shown to guests, e.g. "R1 T4" = Room 1, Table 4. */
+  id: string;
+  room: string;
+  seats: number;
+  /** Inactive tables (repairs, rearranged floor) are never offered. */
+  active: boolean;
+}
+
+/**
+ * The floor plan the database starts with. After the first run, tables live in the
+ * database and staff change them from the dashboard. The bar and patio stay walk-in only.
+ */
+export const DEFAULT_TABLES: DiningTable[] = [
+  ...[2, 2, 2, 4, 4, 4, 6, 8].map((seats, i) => ({ id: `R1 T${i + 1}`, room: "Main Dining Room", seats, active: true })),
+  ...[2, 2, 4, 4, 6, 8].map((seats, i) => ({ id: `R2 T${i + 1}`, room: "Ember Room", seats, active: true })),
+];
+
+/** A table suits a party if it seats them without leaving too many chairs empty. */
+export const tableFits = (t: DiningTable, party: number) => t.seats >= party && t.seats <= Math.max(party * 2, party + 2) - (party === 1 ? 1 : 0);
 
 export const RESTAURANT = {
   name: "Olive & Ember",

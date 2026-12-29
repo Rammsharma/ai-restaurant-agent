@@ -22,6 +22,7 @@ export async function sendConfirmationEmail(r: Reservation): Promise<void> {
       <table style="border-collapse:collapse;margin:16px 0">
         <tr><td style="padding:4px 16px 4px 0;color:#78716c">When</td><td><b>${escape(when)}</b></td></tr>
         <tr><td style="padding:4px 16px 4px 0;color:#78716c">Guests</td><td><b>${r.partySize}</b></td></tr>
+        ${r.table ? `<tr><td style="padding:4px 16px 4px 0;color:#78716c">Table</td><td><b>${r.table}</b>${r.tableRoom ? `, ${r.tableRoom}` : ""}</td></tr>` : ""}
         <tr><td style="padding:4px 16px 4px 0;color:#78716c">Code</td><td><b>${escape(r.code)}</b></td></tr>
         <tr><td style="padding:4px 16px 4px 0;color:#78716c">Where</td><td>${escape(fullAddress())}</td></tr>
       </table>
