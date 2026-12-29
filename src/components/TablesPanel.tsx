@@ -1,5 +1,6 @@
 "use client";
 
+import { alertPopup, confirmPopup, toast } from "@/lib/popup";
 import { useCallback, useEffect, useState } from "react";
 
 interface DiningTable { id: string; room: string; seats: number; active: boolean }
@@ -29,7 +30,11 @@ export default function TablesPanel({ headers, upcoming, today }: { headers: () 
     setError(null);
     const res = await fetch(`/api/admin/tables${id ? `?id=${encodeURIComponent(id)}` : ""}`, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined });
     const data = (await res.json()) as { tables?: DiningTable[]; error?: string };
-    if (!res.ok) return setError(data.error ?? "Couldn't save.");
+    if (!res.ok) {
+      setError(data.error ?? "Couldn't save.");
+      void alertPopup("error", "Couldn't save", data.error ?? "Please try again.");
+      return false;
+    }
     if (data.tables) setTables(data.tables);
     return true;
   }
@@ -74,7 +79,7 @@ export default function TablesPanel({ headers, upcoming, today }: { headers: () 
                       <p title={next.map((b) => `${t12(b.time)} ${b.name}`).join(", ")} className="mt-1 h-4 truncate text-xs text-stone-500">{next.length ? `Next service: ${next.map((b) => t12(b.time)).join(", ")}` : t.active ? "Free next service" : "Not in use"}</p>
                       <div className="mt-2 flex gap-2 text-xs">
                         <button onClick={() => call("PUT", { ...t, active: !t.active })} className="font-medium text-olive-700 hover:underline">{t.active ? "Take out" : "Put back"}</button>
-                        <button onClick={() => confirm(`Delete ${t.id}?`) && call("DELETE", undefined, t.id)} className="font-medium text-red-700 hover:underline">Delete</button>
+                        <button onClick={async () => (await confirmPopup({ title: `Delete ${t.id}?`, text: "Future bookings can't be given this table. Tables with confirmed bookings can't be deleted.", confirmText: "Delete table", danger: true })) && (await call("DELETE", undefined, t.id)) && toast("success", `${t.id} deleted`)} className="font-medium text-red-700 hover:underline">Delete</button>
                       </div>
                     </div>
                   );

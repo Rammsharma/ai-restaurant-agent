@@ -145,3 +145,111 @@ body {
 [data-diet="nonveg"] [data-veg="true"],
 [data-diet="veg"] [data-has-veg="false"],
 [data-diet="nonveg"] [data-has-nonveg="false"] { display: none; }
+
+/* ---------- SweetAlert2 popups (follow the site's light/dark variables) ---------- */
+.oe-popup-container {
+  z-index: 9999;
+}
+.oe-popup-container.swal2-backdrop-show {
+  background: rgb(10 9 7 / 0.55);
+  backdrop-filter: blur(3px);
+}
+.swal2-popup.oe-popup {
+  background: var(--surface, #fffcf7);
+  color: var(--fg, #1b1814);
+  border: 1px solid var(--line, #e2d7c5);
+  border-radius: 28px;
+  padding: 2rem 1.75rem 1.75rem;
+  box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.45);
+  font-family: inherit;
+}
+.oe-popup .oe-popup-title {
+  font-family: var(--font-display, serif);
+  font-weight: 500;
+  font-size: 1.9rem;
+  line-height: 1.15;
+  color: var(--fg, #1b1814);
+  padding: 0.6rem 0.5rem 0;
+}
+.oe-popup .oe-popup-text {
+  color: var(--muted, #6e665a);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  margin-top: 0.6rem;
+}
+.oe-popup .oe-popup-actions {
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+  width: 100%;
+}
+.oe-btn {
+  border-radius: 9999px;
+  padding: 0.8rem 1.5rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transition: opacity 0.2s, border-color 0.2s, background-color 0.2s;
+  cursor: pointer;
+}
+.oe-btn:focus-visible {
+  outline: 2px solid var(--gold, #9a7a44);
+  outline-offset: 2px;
+}
+.oe-btn-primary {
+  background: var(--primary, #1f241a);
+  color: var(--primary-fg, #f7f2e9);
+}
+.oe-btn-primary:hover,
+.oe-btn-danger:hover {
+  opacity: 0.88;
+}
+.oe-btn-danger {
+  background: #b42318;
+  color: #fff;
+}
+.oe-btn-ghost {
+  background: transparent;
+  color: var(--fg, #1b1814);
+  border: 1px solid var(--line, #e2d7c5);
+}
+.oe-btn-ghost:hover {
+  border-color: var(--gold, #9a7a44);
+}
+.oe-popup .swal2-icon.swal2-success {
+  border-color: #2f9e6b;
+  color: #2f9e6b;
+}
+.oe-popup .swal2-icon.swal2-success [class^="swal2-success-line"] {
+  background-color: #2f9e6b;
+}
+.oe-popup .swal2-icon.swal2-success .swal2-success-ring {
+  border-color: rgb(47 158 107 / 0.3);
+}
+.oe-popup .swal2-icon.swal2-success [class^="swal2-success-circular-line"],
+.oe-popup .swal2-icon.swal2-success .swal2-success-fix {
+  background-color: var(--surface, #fffcf7);
+}
+.oe-popup .swal2-icon.swal2-warning {
+  border-color: var(--gold, #9a7a44);
+  color: var(--gold, #9a7a44);
+}
+.oe-popup .swal2-icon.swal2-question,
+.oe-popup .swal2-icon.swal2-info {
+  border-color: var(--gold, #9a7a44);
+  color: var(--gold, #9a7a44);
+}
+.swal2-popup.oe-toast {
+  border-radius: 16px;
+  padding: 0.75rem 1rem;
+}
+.swal2-popup.oe-toast .oe-popup-title {
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0;
+  margin: 0 0.5rem;
+}
+.oe-popup .oe-popup-timer {
+  background: var(--gold, #9a7a44);
+}

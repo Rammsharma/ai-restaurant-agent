@@ -1,5 +1,6 @@
 "use client";
 
+import { alertPopup, confirmPopup, toast } from "@/lib/popup";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { forgetBooking, saveBooking, savedBookings, type SavedBooking } from "@/lib/myBookings";
@@ -137,17 +138,23 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
     if (!d.ok || !d.data) return setError(d.error ?? "Couldn't save.");
     if (d.data.payment) return void (window.location.href = d.data.payment.payPath);
     adopt(d.data);
-    setMessage("Saved. Your booking is updated.");
+    void toast("success", "Saved. Your booking is updated.");
   }
 
   async function cancel() {
-    if (!confirm("Cancel this booking?")) return;
+    const sure = await confirmPopup({
+      title: "Cancel this booking?",
+      text: `${booking?.dateLabel ?? ""}, ${booking?.timeLabel ?? ""}. Tokens are refunded if you cancel at least 2 hours before.`,
+      confirmText: "Yes, cancel it",
+      danger: true,
+    });
+    if (!sure) return;
     setBusy(true);
     const d = (await api("cancel")) as { ok: boolean; data?: Booking & { refundUsd: number }; error?: string };
     setBusy(false);
-    if (!d.ok || !d.data) return setError(d.error ?? "Couldn't cancel.");
+    if (!d.ok || !d.data) return void alertPopup("error", "Couldn't cancel", d.error ?? "Please try again.");
     adopt(d.data);
-    setMessage(d.data.refundUsd ? `Cancelled. Your token will be refunded.` : "Cancelled.");
+    void alertPopup("success", "Booking cancelled", d.data.refundUsd ? "Your token will be refunded." : undefined);
   }
 
   if (!booking) {

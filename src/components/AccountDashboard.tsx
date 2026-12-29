@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { GENDERS, fieldErrors, profileInput, type Profile } from "@/lib/accounts";
 import { saveBooking } from "@/lib/myBookings";
+import { alertPopup, confirmPopup, toast } from "@/lib/popup";
 import { browserSupabase } from "@/lib/supabase/client";
 import { FieldError, authInput } from "./AuthShell";
 import { Price } from "./Price";
@@ -57,7 +58,6 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [today, setToday] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const m = (await fetch("/api/account/me", { cache: "no-store" }).then((r) => r.json())) as Me;
@@ -88,13 +88,15 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
 
   async function cancel(b: Booking) {
     const refundNote = b.paidUsd > 0 ? " Tokens are refunded when you cancel at least 2 hours before." : "";
-    if (!window.confirm(`Cancel your booking on ${b.dateLabel} at ${b.timeLabel}?${refundNote}`)) return;
+    const sure = await confirmPopup({ title: "Cancel this booking?", text: `${b.dateLabel} at ${b.timeLabel}, ${b.partySize} ${b.partySize === 1 ? "guest" : "guests"} (${b.code}).${refundNote}`, confirmText: "Yes, cancel it", danger: true });
+    if (!sure) return;
     const d = (await fetch("/api/account/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel", code: b.code }) }).then((r) => r.json())) as {
       ok: boolean;
       error?: string;
       data?: { refundUsd: number };
     };
-    setNotice(d.ok ? `Booking ${b.code} is cancelled.${d.data?.refundUsd ? ` A refund of $${d.data.refundUsd} is on its way.` : ""}` : (d.error ?? "Couldn't cancel."));
+    if (d.ok) void alertPopup("success", "Booking cancelled", `${b.code} is cancelled.${d.data?.refundUsd ? ` A refund of $${d.data.refundUsd} is on its way.` : ""}`);
+    else void alertPopup("error", "Couldn't cancel", d.error ?? "Please try again.");
     void load();
   }
 
@@ -140,7 +142,8 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
             onCancel={() => setEditing(false)}
             onSaved={(note) => {
               setEditing(false);
-              setNotice(note ?? "Profile saved.");
+              if (note) void alertPopup("info", "Confirm your new email", note);
+              else void toast("success", "Profile saved");
               void load();
             }}
           />
@@ -193,7 +196,6 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
             </button>
           ))}
         </div>
-        {notice && <p role="status" className="mt-4 rounded-xl bg-surface-2 px-4 py-3 text-sm">{notice}</p>}
 
         {shown.length === 0 ? (
           <div className="mt-5 rounded-[24px] border border-dashed border-line px-6 py-12 text-center">
