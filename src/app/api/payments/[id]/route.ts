@@ -29,6 +29,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/payments/[id]">
     return json(res, res.ok ? 200 : 422);
   } catch (e) {
     console.error("payment error", e);
-    return json({ ok: false, error: "The payment service didn't respond. Please try again." }, 502);
+    const busy = e instanceof Error && /429|too many/i.test(e.message);
+    return json({ ok: false, error: busy ? "The payment service is busy. Please wait a few minutes and try again." : "The payment service didn't respond. Please try again." }, busy ? 503 : 502);
   }
 }

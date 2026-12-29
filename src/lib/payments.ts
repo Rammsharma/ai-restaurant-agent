@@ -112,15 +112,21 @@ export async function startCheckout(id: string, gateway: Gateway, origin: string
   }
 
   const amount = inrPaise(p.amountUsd);
-  const order = await razorpay("orders", { amount, currency: "INR", receipt: `${p.code}-${p.id.slice(0, 8)}`, notes: { paymentId: p.id, code: p.code } });
-  await updatePayment(p.id, { provider: "razorpay", razorpayOrderId: String(order.id), charged: { amount, currency: "INR" } });
+  // Reuse this payment's order if the guest closed the popup and tries again,
+  // instead of creating a new order on every click.
+  let orderId = p.razorpayOrderId && p.charged?.currency === "INR" && p.charged.amount === amount ? p.razorpayOrderId : undefined;
+  if (!orderId) {
+    const order = await razorpay("orders", { amount, currency: "INR", receipt: `${p.code}-${p.id.slice(0, 8)}`, notes: { paymentId: p.id, code: p.code } });
+    orderId = String(order.id);
+    await updatePayment(p.id, { provider: "razorpay", razorpayOrderId: orderId, charged: { amount, currency: "INR" } });
+  }
   const r = await findReservationByCode(p.code);
   return {
     ok: true,
     data: {
       gateway: "razorpay",
       keyId: process.env.RAZORPAY_KEY_ID!,
-      orderId: String(order.id),
+      orderId,
       amount,
       currency: "INR",
       name: RESTAURANT.name,
