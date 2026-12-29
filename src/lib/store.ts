@@ -283,6 +283,16 @@ export async function updatePayment(id: string, patch: Partial<Payment>): Promis
   }, true);
 }
 
+/** Payments started since this time (for sales reports). */
+export async function paymentsSince(iso: string): Promise<Payment[]> {
+  if (supa()) return sb.paymentsSince(iso);
+  if (mongoEnabled()) {
+    const docs = await (await mongo()).collection<Payment>("payments").find({ createdAt: { $gte: iso } }).toArray();
+    return docs.map(strip);
+  }
+  return withFile((d) => (d.payments ?? []).filter((p) => p.createdAt >= iso));
+}
+
 // ---------- Tables (floor plan) ----------
 
 /** The floor plan. Seeded from DEFAULT_TABLES the first time, then owned by the database. */

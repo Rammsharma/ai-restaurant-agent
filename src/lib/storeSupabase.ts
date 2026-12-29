@@ -159,6 +159,10 @@ export const sb = {
     ) as { data: Payment } | null;
     return row?.data ?? null;
   },
+  async paymentsSince(iso: string): Promise<Payment[]> {
+    const rows = check(await db().from("payments").select("data").gte("created_at", iso).limit(10000)) as { data: Payment }[];
+    return rows.map((r) => r.data);
+  },
   async updatePayment(id: string, patch: Partial<Payment>): Promise<Payment | null> {
     const current = await sb.findPayment(id);
     if (!current) return null;
