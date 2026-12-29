@@ -136,6 +136,14 @@ export default function AdminDashboard() {
   if (!data) return <p className="p-10 text-stone-500">Loading dashboard…</p>;
   const t = data.totals;
   const today = data.upcoming.filter((r) => r.date === data.upcoming[0]?.date);
+  // Guests with more than one upcoming booking, so staff can spot table hoarding.
+  const bookingsPerPhone = new Map<string, number>();
+  for (const r of data.upcoming) {
+    if (r.status !== "confirmed") continue;
+    const key = r.phone.replace(/\D/g, "").slice(-10);
+    bookingsPerPhone.set(key, (bookingsPerPhone.get(key) ?? 0) + 1);
+  }
+  const repeatCount = (phone: string) => (bookingsPerPhone.get(phone.replace(/\D/g, "").slice(-10)) ?? 0);
 
   return (
     <div className="min-h-screen bg-cream">
@@ -211,6 +219,11 @@ export default function AdminDashboard() {
                         <td className="px-3 py-3">
                           <p className="font-medium">{r.name}</p>
                           <p className="text-xs text-stone-500">{r.phone} · <span className="font-mono">{r.code}</span></p>
+                          {r.status === "confirmed" && repeatCount(r.phone) > 1 && (
+                            <span className="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800" title="This phone number has other upcoming bookings">
+                              Same guest · {repeatCount(r.phone)} bookings
+                            </span>
+                          )}
                           {(r.occasion || r.notes) && <p className="mt-0.5 text-xs text-amber-800">{[r.occasion, r.notes].filter(Boolean).join(" · ")}</p>}
                         </td>
                         <td className="px-3 py-3 tabular-nums">{r.partySize}</td>

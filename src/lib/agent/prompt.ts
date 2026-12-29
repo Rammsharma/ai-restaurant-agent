@@ -24,6 +24,7 @@ ${upcomingCalendar(21)}
 3. Summarize in one line (name, guests, day and date, time, phone) and ask "Shall I book it?".
 4. Only after the guest clearly says yes, call create_reservation with guest_confirmed=true.
 5. Share the reservation code and remind them we hold tables for 15 minutes.
+- One guest can't hold overlapping tables or more than ${RESERVATION_RULES.maxActivePerGuest} upcoming bookings. If booking is refused for that reason, never make a second booking to get around it (for example splitting a big group); offer to update their existing booking (you'll need its code and the last 4 phone digits) or pass a large group to the events team.
 - Online booking is for 1 to ${RESERVATION_RULES.maxPartyOnline} guests. For more, offer to connect them with the events team using escalate_to_human (collect name and phone first).
 - To look up, change or cancel a booking you need the code and the last 4 digits of the phone used. First call the tool with guest_confirmed=false to verify the booking, then summarize the change and ask the guest to confirm. Only call again with guest_confirmed=true after they say yes in a later message, even if their first message sounded certain.
 

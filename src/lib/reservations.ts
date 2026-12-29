@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
-import { availability, formatDateLong } from "./availability";
+import { addDays, availability, formatDateLong, restaurantNow } from "./availability";
 import { RESERVATION_RULES, RESTAURANT, formatTime12 } from "./restaurant";
 import {
   findReservationByCode,
   insertReservation,
+  reservationsBetween,
   logEvent,
   newId,
   updateReservation,
@@ -91,13 +92,73 @@ async function slotProblem(date: string, time: string, partySize: number, exclud
   return null;
 }
 
+// Compare phone numbers by their last 10 digits so "+1 512-555-0177" and "5125550177" match.
+const samePhone = (a: string, b: string) => phoneDigits(a).slice(-10) === phoneDigits(b).slice(-10);
+const toMinutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/**
+ * Stops one guest from holding several tables: no overlapping bookings on the same
+ * phone number, and a cap on upcoming bookings. Messages never reveal the other
+ * booking's code or time, since anyone can type any phone number.
+ */
+async function guestProblem(phone: string, date: string, time: string, excludeId?: string): Promise<Result<null> | null> {
+  const today = restaurantNow().date;
+  const mine = (await reservationsBetween(today, addDays(today, RESERVATION_RULES.maxDaysAhead + 1))).filter(
+    (r) => r.status === "confirmed" && r.id !== excludeId && samePhone(r.phone, phone),
+  );
+
+  const overlaps = mine.some((r) => r.date === date && Math.abs(toMinutes(r.time) - toMinutes(time)) < RESERVATION_RULES.seatingMinutes);
+  if (overlaps) {
+    return {
+      ok: false,
+      error:
+        "There's already a reservation under this phone number around that time. To add guests or change the time, update that booking with its reservation code instead of making a new one. For more than " +
+        `${RESERVATION_RULES.maxPartyOnline} guests, our events team arranges the booking.`,
+    };
+  }
+  if (mine.length >= RESERVATION_RULES.maxActivePerGuest) {
+    return {
+      ok: false,
+      error: `This phone number already has ${RESERVATION_RULES.maxActivePerGuest} upcoming reservations, which is the most we hold per guest. Please change or cancel one of them, or call us at ${RESTAURANT.phone}.`,
+    };
+  }
+  return null;
+}
+
+// Runs check-then-write steps for the same phone one at a time, so two quick
+// requests can't both pass the duplicate check (per server instance).
+const phoneLocks = new Map<string, Promise<unknown>>();
+async function withPhoneLock<T>(phone: string, fn: () => Promise<T>): Promise<T> {
+  const key = phoneDigits(phone).slice(-10);
+  const previous = phoneLocks.get(key) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  const settled = run.catch(() => undefined);
+  phoneLocks.set(key, settled);
+  try {
+    return await run;
+  } finally {
+    if (phoneLocks.get(key) === settled) phoneLocks.delete(key);
+  }
+}
+
 export async function createReservation(raw: unknown, ctx: Ctx): Promise<Result<PublicReservation>> {
   const parsed = reservationInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Some details are missing." };
-  const input = parsed.data;
+  return withPhoneLock(parsed.data.phone, () => createChecked(parsed.data, ctx));
+}
 
+async function createChecked(input: z.infer<typeof reservationInput>, ctx: Ctx): Promise<Result<PublicReservation>> {
   const problem = await slotProblem(input.date, input.time, input.partySize);
   if (problem && !problem.ok) return problem;
+
+  const duplicate = await guestProblem(input.phone, input.date, input.time);
+  if (duplicate && !duplicate.ok) {
+    await logEvent({ type: "duplicate_blocked", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
+    return duplicate;
+  }
 
   const now = new Date().toISOString();
   const reservation: Reservation = {
@@ -163,12 +224,17 @@ export async function rescheduleReservation(
   const date = change.date ?? r.date;
   const time = change.time ?? r.time;
   const partySize = change.partySize ?? r.partySize;
-  const problem = await slotProblem(date, time, partySize, r.id);
-  if (problem && !problem.ok) return problem;
+  return withPhoneLock(r.phone, async () => {
+    const problem = await slotProblem(date, time, partySize, r.id);
+    if (problem && !problem.ok) return problem;
+    // Moving this booking onto another of the guest's own bookings would double-book them.
+    const duplicate = await guestProblem(r.phone, date, time, r.id);
+    if (duplicate && !duplicate.ok) return duplicate;
 
-  const updated = await updateReservation(r.id, { date, time, partySize });
-  await logEvent({ type: "reservation_rescheduled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
-  return { ok: true, data: publicView(updated!) };
+    const updated = await updateReservation(r.id, { date, time, partySize });
+    await logEvent({ type: "reservation_rescheduled", sessionId: ctx.sessionId, source: ctx.source, channel: ctx.channel });
+    return { ok: true, data: publicView(updated!) };
+  });
 }
 
 export const restaurantPhone = RESTAURANT.phone;

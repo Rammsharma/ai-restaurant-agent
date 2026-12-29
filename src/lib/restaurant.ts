@@ -68,6 +68,9 @@ export const RESERVATION_RULES = {
   // Seats released for reservations per overlapping 90-minute window.
   // The rest are kept for walk-ins at the bar and patio.
   reservableCovers: 28,
+  // One guest (phone number) can't hold overlapping tables, and can hold at most
+  // this many upcoming reservations at once.
+  maxActivePerGuest: 3,
 };
 
 export const RESTAURANT = {
