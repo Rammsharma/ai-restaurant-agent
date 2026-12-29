@@ -23,8 +23,8 @@ export default function OfferCards() {
             <span className="inline-block rounded-full border border-gold-300/50 bg-black/30 px-3 py-1 text-[11px] font-semibold tracking-[0.22em] text-gold-300 uppercase backdrop-blur">
               {lead.badge ?? (lead.endsOn ? "Limited time" : "Featured")}
             </span>
-            <h3 className="mt-4 font-display text-4xl leading-tight font-medium sm:text-5xl">{lead.title}</h3>
-            <p className="mt-2 text-sm tracking-wide text-gold-300">{lead.when}</p>
+            <h3 className="mt-4 font-display text-4xl leading-tight font-medium sm:text-5xl"><PriceText text={lead.title} /></h3>
+            <p className="mt-2 text-sm tracking-wide text-gold-300"><PriceText text={lead.when} /></p>
             <p className="mt-3 max-w-md text-[15px] leading-relaxed text-white/85"><PriceText text={lead.detail} /></p>
             <div className="mt-6 flex flex-wrap gap-3">
               <ReserveLink className="rounded-full bg-gold-400 px-6 py-3 text-xs font-semibold tracking-[0.18em] text-[#14120e] uppercase transition hover:bg-gold-300">Reserve now</ReserveLink>
@@ -41,8 +41,8 @@ export default function OfferCards() {
             <OfferImage src={o.image} sizes="(min-width: 640px) 200px, 100vw" className="object-cover transition duration-[1.2s] group-hover:scale-105" />
           </div>
           <div className="flex flex-col justify-center p-6">
-            <p className="text-[11px] font-semibold tracking-[0.22em] text-gold uppercase">{o.when}</p>
-            <h3 className="mt-2 font-display text-[28px] leading-tight font-medium">{o.title}</h3>
+            <p className="text-[11px] font-semibold tracking-[0.22em] text-gold uppercase"><PriceText text={o.when} /></p>
+            <h3 className="mt-2 font-display text-[28px] leading-tight font-medium"><PriceText text={o.title} /></h3>
             <p className="mt-2 text-sm leading-relaxed text-muted"><PriceText text={o.detail} /></p>
           </div>
         </article>

@@ -6,6 +6,7 @@ import type { PublicOffer } from "@/lib/offersPublic";
 import { toast } from "@/lib/popup";
 import { useOffers } from "@/lib/useOffers";
 import OfferImage, { THEME_STYLE } from "./OfferImage";
+import { PriceText } from "./Price";
 
 /** One promo banner: photo, theme colour, headline and the code to copy. */
 export function PromoCard({ offer, compact = false }: { offer: PublicOffer; compact?: boolean }) {
@@ -30,9 +31,9 @@ export function PromoCard({ offer, compact = false }: { offer: PublicOffer; comp
         {offer.badge && (
           <span className={`w-fit rounded-full border ${t.ring} bg-black/25 px-3 py-1 text-[11px] font-semibold tracking-[0.22em] uppercase backdrop-blur ${t.accent}`}>{offer.badge}</span>
         )}
-        <h3 className={`mt-4 font-display font-medium leading-[1.05] ${compact ? "text-3xl" : "text-4xl sm:text-6xl"}`}>{offer.title}</h3>
-        <p className={`mt-2 text-sm tracking-wide ${t.accent}`}>{offer.when}</p>
-        <p className={`mt-3 max-w-lg leading-relaxed text-white/85 ${compact ? "text-sm" : "text-[15px]"}`}>{offer.detail}</p>
+        <h3 className={`mt-4 font-display font-medium leading-[1.05] ${compact ? "text-3xl" : "text-4xl sm:text-6xl"}`}><PriceText text={offer.title} /></h3>
+        <p className={`mt-2 text-sm tracking-wide ${t.accent}`}><PriceText text={offer.when} /></p>
+        <p className={`mt-3 max-w-lg leading-relaxed text-white/85 ${compact ? "text-sm" : "text-[15px]"}`}><PriceText text={offer.detail} /></p>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           {code && (
             <button
@@ -54,7 +55,7 @@ export function PromoCard({ offer, compact = false }: { offer: PublicOffer; comp
         </div>
         {offer.coupon && (
           <p className="mt-3 text-xs text-white/60">
-            {offer.coupon.label}
+            <PriceText text={offer.coupon.label} />
             {offer.coupon.newCustomersOnly ? " · first booking only" : ""} · one use per guest
             {offer.coupon.minGuests ? ` · ${offer.coupon.minGuests}+ guests` : ""}
           </p>

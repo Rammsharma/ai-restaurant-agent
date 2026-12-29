@@ -8,7 +8,9 @@ import { saveBooking } from "@/lib/myBookings";
 import { alertPopup, confirmPopup, toast } from "@/lib/popup";
 import { browserSupabase } from "@/lib/supabase/client";
 import { FieldError, authInput } from "./AuthShell";
-import { Price } from "./Price";
+import { convertText, formatPrice } from "@/lib/currency";
+import { useCurrency } from "@/lib/useCurrency";
+import { Price, PriceText } from "./Price";
 
 type Me = { enabled: boolean; user: { id: string; email?: string; pendingEmail: string | null } | null; profile?: (Profile & { customerCode: string }) | null };
 interface Booking {
@@ -53,6 +55,7 @@ const genderLabel = (g: string) => GENDERS.find((x) => x.value === g)?.label ?? 
 
 export default function AccountDashboard({ timezone }: { timezone: string }) {
   const router = useRouter();
+  const currency = useCurrency();
   const [me, setMe] = useState<Me | null>(null);
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [filter, setFilter] = useState<Filter>("All");
@@ -96,8 +99,8 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
       error?: string;
       data?: { refundUsd: number };
     };
-    if (d.ok) void alertPopup("success", "Booking cancelled", `${b.code} is cancelled.${d.data?.refundUsd ? ` A refund of $${d.data.refundUsd} is on its way.` : ""}`);
-    else void alertPopup("error", "Couldn't cancel", d.error ?? "Please try again.");
+    if (d.ok) void alertPopup("success", "Booking cancelled", `${b.code} is cancelled.${d.data?.refundUsd ? ` A refund of ${formatPrice(d.data.refundUsd, currency)} is on its way.` : ""}`);
+    else void alertPopup("error", "Couldn't cancel", convertText(d.error ?? "Please try again.", currency));
     void load();
   }
 
@@ -234,7 +237,7 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
                         </div>
                       )}
                       {b.paidUsd > 0 && <div><dt className="text-xs text-muted">Tokens paid</dt><dd><Price usd={b.paidUsd} /> (off your bill)</dd></div>}
-                      {b.coupon && <div><dt className="text-xs text-muted">Promo code</dt><dd><span className="font-mono font-semibold text-gold">{b.coupon.code}</span> · {b.coupon.label}</dd></div>}
+                      {b.coupon && <div><dt className="text-xs text-muted">Promo code</dt><dd><span className="font-mono font-semibold text-gold">{b.coupon.code}</span> · <PriceText text={b.coupon.label} /></dd></div>}
                       {b.refundDueUsd > 0 && <div><dt className="text-xs text-muted">Refund</dt><dd><Price usd={b.refundDueUsd} /> on its way</dd></div>}
                     </dl>
                   )}

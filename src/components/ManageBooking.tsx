@@ -3,10 +3,12 @@
 import { alertPopup, confirmPopup, toast } from "@/lib/popup";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { convertText } from "@/lib/currency";
+import { useCurrency } from "@/lib/useCurrency";
 import { forgetBooking, saveBooking, savedBookings, type SavedBooking } from "@/lib/myBookings";
 import type { PreorderMenuItem } from "@/lib/restaurant";
 import PreorderPicker, { orderLines, type Order } from "./PreorderPicker";
-import { Price } from "./Price";
+import { Price, PriceText } from "./Price";
 import TokenBox, { type QuoteView } from "./TokenBox";
 
 interface Booking {
@@ -30,6 +32,7 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const currency = useCurrency();
 
   // Edits
   const [date, setDate] = useState("");
@@ -152,7 +155,7 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
     setBusy(true);
     const d = (await api("cancel")) as { ok: boolean; data?: Booking & { refundUsd: number }; error?: string };
     setBusy(false);
-    if (!d.ok || !d.data) return void alertPopup("error", "Couldn't cancel", d.error ?? "Please try again.");
+    if (!d.ok || !d.data) return void alertPopup("error", "Couldn't cancel", convertText(d.error ?? "Please try again.", currency));
     adopt(d.data);
     void alertPopup("success", "Booking cancelled", d.data.refundUsd ? "Your token will be refunded." : undefined);
   }
@@ -184,7 +187,7 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
           <label className="text-sm font-medium">Booking code<input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="OE-AB12C" className={`${input} mt-1 font-mono`} /></label>
           <label className="text-sm font-medium">Last 4 digits of phone<input required inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} className={`${input} mt-1`} /></label>
           <button disabled={busy} className="rounded-full bg-primary px-7 py-3.5 text-xs font-semibold tracking-[0.2em] text-primary-fg uppercase disabled:opacity-40">{busy ? "Finding…" : "Find booking"}</button>
-          {error && <p className="text-sm text-red-600 sm:col-span-3">{error}</p>}
+          {error && <p className="text-sm text-red-600 sm:col-span-3"><PriceText text={error} /></p>}
         </form>
       </div>
     );
@@ -220,7 +223,7 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
           <p className="mt-4 text-sm text-muted">Pre-ordered: {booking.preorder.map((l) => `${l.qty} × ${l.name}`).join(", ")} (<Price usd={booking.preorderTotalUsd} />)</p>
         )}
         {booking.paidUsd > 0 && <p className="mt-1 text-sm text-muted">Tokens paid: <Price usd={booking.paidUsd} className="font-semibold text-fg" />, credited to your bill.</p>}
-        {message && <p className="mt-4 rounded-xl bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">{message}</p>}
+        {message && <p className="mt-4 rounded-xl bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300"><PriceText text={message} /></p>}
       </div>
 
       {editable && (
@@ -252,8 +255,8 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
           </label>
 
           {change && !timeOk && <p className="mt-4 text-sm text-amber-700">Pick an available time to continue.</p>}
-          {changeKey && (quoteError ? <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">{quoteError}</p> : <div className="mt-4"><TokenBox quote={quote} note={tokenNote} /></div>)}
-          {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+          {changeKey && (quoteError ? <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"><PriceText text={quoteError} /></p> : <div className="mt-4"><TokenBox quote={quote} note={tokenNote} /></div>)}
+          {error && <p className="mt-4 text-sm text-red-600"><PriceText text={error} /></p>}
 
           <div className="mt-6 flex flex-wrap items-center gap-4">
             <button disabled={busy || !changeKey || !!quoteError || !quote} onClick={save} className="rounded-full bg-primary px-8 py-4 text-xs font-semibold tracking-[0.2em] text-primary-fg uppercase disabled:opacity-40">

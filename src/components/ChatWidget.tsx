@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { context, gaEvent, track } from "@/lib/client";
 import { Price } from "./Price";
+import { convertText } from "@/lib/currency";
 import { useCurrency } from "@/lib/useCurrency";
 
 interface Reservation {
@@ -197,7 +198,7 @@ export default function ChatWidget() {
             {messages.map((m, i) => (
               <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
                 <div className={m.role === "user" ? "max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-primary-fg" : "max-w-[90%] rounded-2xl rounded-bl-md border border-line bg-surface px-3.5 py-2"}>
-                  {m.role === "assistant" ? <RichText text={m.content} /> : m.content}
+                  {m.role === "assistant" ? <RichText text={convertText(m.content, currency)} /> : m.content}
                   {m.reservation && <ReservationCard r={m.reservation} />}
                   {m.handoff && <p className="mt-2 rounded-lg bg-amber-500/15 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">Passed to our team</p>}
                 </div>

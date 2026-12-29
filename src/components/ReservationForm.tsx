@@ -7,6 +7,7 @@ import { context, gaEvent } from "@/lib/client";
 import { saveBooking } from "@/lib/myBookings";
 import type { PreorderMenuItem } from "@/lib/restaurant";
 import PreorderPicker, { orderLines, type Order } from "./PreorderPicker";
+import { PriceText } from "./Price";
 import TokenBox, { type QuoteView } from "./TokenBox";
 
 // Slots, labels ("Only 2 left") and the assigned table all come from the server.
@@ -234,11 +235,11 @@ export default function ReservationForm({
         </div>
         {done.coupon && (
           <p className="mt-3 rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-300">
-            <span className="font-mono font-semibold">{done.coupon.code}</span>: {done.coupon.label}. Show this booking when you pay.
+            <span className="font-mono font-semibold">{done.coupon.code}</span>: <PriceText text={done.coupon.label} />. Show this booking when you pay.
           </p>
         )}
         {done.tableRoom && <p className="mt-3 text-sm text-muted">{done.table?.split(" ").join(" · ")} is in the {done.tableRoom}.</p>}
-        <p className="mt-4 text-sm text-muted">{account?.user ? "It's saved in your account." : "Keep this code to change or cancel with Olive."} {holdPolicy}</p>
+        <p className="mt-4 text-sm text-muted">{account?.user ? "It's saved in your account." : "Keep this code to change or cancel with Olive."} <PriceText text={holdPolicy} /></p>
         <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
           <Link href={`/manage?code=${done.code}`} className="font-semibold text-gold underline underline-offset-4">Track, change or add food</Link>
           {account?.user && <Link href="/account" className="font-semibold text-gold underline underline-offset-4">My bookings</Link>}
@@ -371,7 +372,7 @@ export default function ReservationForm({
         {promo ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-emerald-500/10 px-4 py-3">
             <p className="text-sm text-emerald-800 dark:text-emerald-300">
-              <span className="font-mono font-semibold tracking-wider">{promo.code}</span> applied: {promo.label}
+              <span className="font-mono font-semibold tracking-wider">{promo.code}</span> applied: <PriceText text={promo.label} />
               <span className="block text-xs opacity-80">Your pre-order is discounted now; the rest comes off when you pay at the restaurant.</span>
             </p>
             <button type="button" onClick={() => { setPromo(null); setPromoInput(""); }} className="text-xs font-semibold text-muted underline underline-offset-4 hover:text-fg">Remove</button>
@@ -394,16 +395,16 @@ export default function ReservationForm({
             </button>
           </div>
         )}
-        {promoError && <p id="promo-err" role="alert" className="mt-2 text-sm text-red-600 dark:text-red-300">{promoError}</p>}
+        {promoError && <p id="promo-err" role="alert" className="mt-2 text-sm text-red-600 dark:text-red-300"><PriceText text={promoError} /></p>}
       </div>
 
       {quoteKey && (quoteError ? (
-        <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">{quoteError}</p>
+        <p className="mt-4 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"><PriceText text={quoteError} /></p>
       ) : (
         <div className="mt-4"><TokenBox quote={quote} note={tokenNote} /></div>
       ))}
 
-      {error && <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="mt-4 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300"><PriceText text={error} /></p>}
 
       <button type="submit" disabled={submitting || (!needsLogin && !time) || party > maxParty} className="mt-6 w-full rounded-full bg-primary py-4 text-xs font-semibold uppercase tracking-[0.2em] text-primary-fg transition hover:opacity-90 disabled:opacity-40">
         {needsLogin ? "Log in to continue" : submitting ? "Booking…" : quote && quote.amountUsd > 0 ? "Continue to pay token" : "Confirm reservation"}

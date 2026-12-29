@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { Suspense } from "react";
+import { PriceText } from "@/components/Price";
 import ReservationForm from "@/components/ReservationForm";
 import { AskOliveButton } from "@/components/Actions";
 import { POLICIES, RESERVATION_RULES, RESTAURANT, preorderMenu } from "@/lib/restaurant";
@@ -28,7 +29,7 @@ export default function ReservePage() {
           {[POLICIES.latePolicy, POLICIES.cancellation, POLICIES.tokens, POLICIES.walkIns].map((p) => (
             <li key={p} className="flex gap-3">
               <span className="mt-0.5 text-gold">✦</span>
-              {p}
+              <span><PriceText text={p} /></span>
             </li>
           ))}
         </ul>

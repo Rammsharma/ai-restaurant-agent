@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Price } from "./Price";
+import { Price, PriceText } from "./Price";
 
 interface Summary {
   id: string;
@@ -124,7 +124,7 @@ export default function PayClient() {
     return () => clearTimeout(t);
   }, [sessionId, act, load]);
 
-  if (error && !data) return <p className="mt-10 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600">{error}</p>;
+  if (error && !data) return <p className="mt-10 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-600"><PriceText text={error} /></p>;
   if (!data) return <div className="mt-10 h-80 animate-pulse rounded-[28px] border border-line bg-surface" />;
 
   const b = data.booking;
@@ -150,7 +150,7 @@ export default function PayClient() {
 
       <div className="mt-6 rounded-xl border border-gold/40 bg-surface-2 px-4 py-3 text-sm">
         {data.lines.map((l) => (
-          <p key={l.label} className="flex justify-between gap-4 text-muted"><span>{l.label}</span><Price usd={l.amountUsd} /></p>
+          <p key={l.label} className="flex justify-between gap-4 text-muted"><span><PriceText text={l.label} /></span><Price usd={l.amountUsd} /></p>
         ))}
         <p className="mt-2 flex justify-between gap-4 border-t border-line pt-2 font-semibold"><span>{paid ? "Paid" : "Token to pay"}</span><Price usd={data.amountUsd} className="text-gold" /></p>
         <p className="mt-1 text-xs text-muted">
@@ -226,7 +226,7 @@ export default function PayClient() {
               </button>
             </>
           )}
-          {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+          {error && <p className="mt-3 text-sm text-red-600"><PriceText text={error} /></p>}
         </div>
       )}
     </div>
