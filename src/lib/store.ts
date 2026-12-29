@@ -70,10 +70,12 @@ export interface Payment {
   foodDepositUsd?: number;
   status: "pending" | "paid" | "expired";
   /** Set when the guest starts paying; "demo" only when no gateway is configured. */
-  provider: "razorpay" | "stripe" | "demo";
+  provider: "razorpay" | "stripe" | "test_upi" | "demo";
   stripeSessionId?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  /** test_upi only: the dummy UPI ID used. */
+  upiId?: string;
   /** What the gateway actually charged, e.g. 85000 paise INR. */
   charged?: { amount: number; currency: string };
   /** What happened when the payment was applied, shown on the payment page. */

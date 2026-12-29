@@ -14,6 +14,7 @@ const body = z.discriminatedUnion("action", [
     action: z.literal("confirm"),
     sessionId: z.string().max(200).optional(),
     razorpay: z.object({ orderId: z.string().max(100), paymentId: z.string().max(100), signature: z.string().max(200) }).optional(),
+    testUpi: z.string().max(300).optional(),
     demo: z.boolean().optional(),
   }),
 ]);

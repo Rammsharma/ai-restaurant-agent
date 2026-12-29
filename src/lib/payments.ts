@@ -22,6 +22,18 @@ export function gateways(): Gateway[] {
   return g;
 }
 
+/**
+ * Test UPI: lets a tester pay by typing a dummy UPI ID on our own page, because
+ * Razorpay's checkout only shows a QR code for UPI. Only while no live keys are set:
+ * in test mode no money moves anyway, and with live keys this path is closed.
+ */
+export const TEST_UPI = { success: "success@razorpay", failure: "failure@razorpay" };
+export function testUpiAllowed(): boolean {
+  const live = (process.env.RAZORPAY_KEY_ID ?? "").startsWith("rzp_live_") || (process.env.STRIPE_SECRET_KEY ?? "").startsWith("sk_live_");
+  return !live;
+}
+const upiIdPattern = /^[a-z0-9._-]{2,256}@[a-z]{2,64}$/;
+
 /** Razorpay charges in rupees: the same rounded amount the site shows (nearest ₹10), in paise. */
 const inrPaise = (usd: number) => Math.round((usd * currencyInfo("INR").rate) / 10) * 10 * 100;
 
@@ -66,6 +78,7 @@ export async function paymentSummary(id: string) {
     status: p.status,
     outcome: p.outcome,
     gateways: gateways(),
+    testUpi: testUpiAllowed() ? TEST_UPI : null,
     paidWith: p.status === "paid" ? p.provider : undefined,
     booking: target
       ? {
@@ -141,11 +154,20 @@ const sameHex = (a: string, b: string) => a.length === b.length && timingSafeEqu
 export interface PaymentProof {
   sessionId?: string;
   razorpay?: { orderId: string; paymentId: string; signature: string };
+  testUpi?: string;
   demo?: boolean;
 }
 
 /** Checks with the gateway that the money really arrived. */
 async function verify(p: Payment, proof: PaymentProof): Promise<string | null> {
+  if (proof.testUpi !== undefined) {
+    if (!testUpiAllowed()) return "Please pay with the UPI, card or netbanking button.";
+    const id = proof.testUpi.trim().toLowerCase();
+    if (!upiIdPattern.test(id)) return "That doesn't look like a UPI ID (for example name@okbank).";
+    if (id === TEST_UPI.failure) return "UPI payment failed (test). Try again with a different UPI ID.";
+    if (id !== TEST_UPI.success) return `Test mode: use ${TEST_UPI.success} to pay, or ${TEST_UPI.failure} to see a failed payment.`;
+    return null;
+  }
   if (proof.razorpay) {
     if (!gateways().includes("razorpay") || proof.razorpay.orderId !== p.razorpayOrderId) return "We couldn't match this payment.";
     // Razorpay signs order_id|payment_id with the key secret.
@@ -184,9 +206,15 @@ export async function confirmPayment(id: string, proof: PaymentProof): Promise<R
       status: "paid",
       paidAt: new Date().toISOString(),
       outcome: outcome.text,
-      ...(proof.razorpay ? { provider: "razorpay" as const, razorpayPaymentId: proof.razorpay.paymentId } : proof.demo ? { provider: "demo" as const } : {}),
+      ...(proof.razorpay
+        ? { provider: "razorpay" as const, razorpayPaymentId: proof.razorpay.paymentId }
+        : proof.testUpi !== undefined
+          ? { provider: "test_upi" as const, upiId: proof.testUpi.trim().toLowerCase() }
+          : proof.demo
+            ? { provider: "demo" as const }
+            : {}),
     });
-    await logEvent({ type: "token_paid", meta: { code: p.code, kind: p.kind, amountUsd: p.amountUsd, provider: proof.razorpay ? "razorpay" : proof.sessionId ? "stripe" : "demo", refund: outcome.refund } });
+    await logEvent({ type: "token_paid", meta: { code: p.code, kind: p.kind, amountUsd: p.amountUsd, provider: proof.razorpay ? "razorpay" : proof.testUpi !== undefined ? "test_upi" : proof.sessionId ? "stripe" : "demo", refund: outcome.refund } });
     return { ok: true as const, data: { outcome: outcome.text } };
   });
 }

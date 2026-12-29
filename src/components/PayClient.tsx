@@ -15,6 +15,7 @@ interface Summary {
   status: "pending" | "paid" | "expired";
   outcome?: string;
   gateways: ("razorpay" | "stripe")[];
+  testUpi: { success: string; failure: string } | null;
   paidWith?: string;
   booking: {
     name?: string; dateLabel: string; timeLabel: string; partySize: number; table?: string; tableRoom?: string; status?: string; holdUntil?: string;
@@ -49,6 +50,7 @@ export default function PayClient() {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [upiId, setUpiId] = useState("");
   const confirmedOnce = useRef(false);
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -152,7 +154,8 @@ export default function PayClient() {
         ))}
         <p className="mt-2 flex justify-between gap-4 border-t border-line pt-2 font-semibold"><span>{paid ? "Paid" : "Token to pay"}</span><Price usd={data.amountUsd} className="text-gold" /></p>
         <p className="mt-1 text-xs text-muted">
-          {data.gateways.includes("razorpay") ? <>UPI / Razorpay charges ₹{data.inrAmount.toLocaleString("en-IN")}; cards via Stripe charge in USD. </> : null}Credited to your bill.
+          {data.gateways.includes("razorpay") || data.testUpi ? <>UPI charges ₹{data.inrAmount.toLocaleString("en-IN")}. </> : null}
+          {data.gateways.includes("stripe") ? <>International cards are charged in USD. </> : null}Credited to your bill.
         </p>
       </div>
 
@@ -166,11 +169,44 @@ export default function PayClient() {
           {data.kind === "booking" && minutesLeft !== null && (
             <p className="mb-3 text-sm text-muted">{minutesLeft > 0 ? `We're holding your table for ${minutesLeft} more minute${minutesLeft === 1 ? "" : "s"}.` : "The hold has run out. You can still pay; we'll check the table is free."}</p>
           )}
+          {data.testUpi && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act({ action: "confirm", testUpi: upiId });
+              }}
+              className="mb-5 rounded-2xl border border-line bg-bg p-4"
+            >
+              <label htmlFor="upi-id" className="text-sm font-semibold">Pay with UPI ID</label>
+              <div className="mt-2 flex gap-2">
+                <input
+                  id="upi-id"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="yourname@okbank"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-3.5 py-3 text-fg outline-none focus:border-gold focus:ring-2 focus:ring-gold/20"
+                />
+                <button disabled={busy || !upiId.includes("@")} className="shrink-0 rounded-xl bg-primary px-5 text-xs font-semibold tracking-[0.15em] text-primary-fg uppercase disabled:opacity-40">
+                  {busy ? "Paying…" : <>Pay ₹{data.inrAmount.toLocaleString("en-IN")}</>}
+                </button>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                <b className="text-fg">Test mode:</b> use{" "}
+                <button type="button" onClick={() => setUpiId(data.testUpi!.success)} className="font-mono text-gold underline underline-offset-2">{data.testUpi.success}</button>{" "}
+                to pay, or{" "}
+                <button type="button" onClick={() => setUpiId(data.testUpi!.failure)} className="font-mono text-gold underline underline-offset-2">{data.testUpi.failure}</button>{" "}
+                to see a failed payment. No money moves.
+              </p>
+            </form>
+          )}
           {data.gateways.length > 0 ? (
             <div className="space-y-3">
+              {data.testUpi && <p className="text-center text-xs font-semibold tracking-[0.2em] text-muted uppercase">or</p>}
               {data.gateways.includes("razorpay") && (
                 <button disabled={busy} onClick={() => act({ action: "checkout", gateway: "razorpay" })} className="flex w-full items-center justify-center gap-3 rounded-full bg-primary py-4 text-xs font-semibold tracking-[0.2em] text-primary-fg uppercase transition hover:opacity-90 disabled:opacity-40">
-                  {busy ? "Opening…" : <>Pay ₹{data.inrAmount.toLocaleString("en-IN")} · UPI, card, netbanking</>}
+                  {busy ? "Opening…" : <>Pay ₹{data.inrAmount.toLocaleString("en-IN")} · UPI QR, card, netbanking</>}
                 </button>
               )}
               {data.gateways.includes("stripe") && (
@@ -180,7 +216,7 @@ export default function PayClient() {
               )}
               <p className="text-center text-xs text-muted">Payments are handled by {data.gateways.map((g) => (g === "razorpay" ? "Razorpay" : "Stripe")).join(" and ")}. We never see your card or UPI details.</p>
             </div>
-          ) : (
+          ) : data.testUpi ? null : (
             <>
               <p className="mb-3 rounded-xl border border-dashed border-line px-4 py-3 text-xs leading-relaxed text-muted">
                 <b className="text-fg">Demo mode.</b> No payment gateway is connected on this demo site, so no card or UPI is needed and no money moves. With Razorpay keys added, this opens UPI, cards and netbanking.
