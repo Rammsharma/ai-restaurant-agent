@@ -66,7 +66,7 @@ async function mongo(): Promise<Db> {
   return client.db(process.env.MONGODB_DB ?? "restaurant_agent");
 }
 
-const useMongo = () => Boolean(process.env.MONGODB_URI);
+const mongoEnabled = () => Boolean(process.env.MONGODB_URI);
 
 // ---------- JSON file (local demo, no setup needed) ----------
 
@@ -109,7 +109,7 @@ const strip = <T>(doc: T & { _id?: unknown }): T => {
 // ---------- Reservations ----------
 
 export async function insertReservation(r: Reservation): Promise<void> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     await (await mongo()).collection<Reservation>("reservations").insertOne({ ...r });
     return;
   }
@@ -117,7 +117,7 @@ export async function insertReservation(r: Reservation): Promise<void> {
 }
 
 export async function reservationsOn(date: string): Promise<Reservation[]> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     const docs = await (await mongo()).collection<Reservation>("reservations").find({ date }).toArray();
     return docs.map(strip);
   }
@@ -125,7 +125,7 @@ export async function reservationsOn(date: string): Promise<Reservation[]> {
 }
 
 export async function reservationsBetween(from: string, to: string): Promise<Reservation[]> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     const docs = await (await mongo())
       .collection<Reservation>("reservations")
       .find({ date: { $gte: from, $lte: to } })
@@ -142,7 +142,7 @@ export async function reservationsBetween(from: string, to: string): Promise<Res
 
 export async function findReservationByCode(code: string): Promise<Reservation | null> {
   const c = code.trim().toUpperCase();
-  if (useMongo()) {
+  if (mongoEnabled()) {
     const doc = await (await mongo()).collection<Reservation>("reservations").findOne({ code: c });
     return doc ? strip(doc) : null;
   }
@@ -151,7 +151,7 @@ export async function findReservationByCode(code: string): Promise<Reservation |
 
 export async function updateReservation(id: string, patch: Partial<Reservation>): Promise<Reservation | null> {
   const update = { ...patch, updatedAt: new Date().toISOString() };
-  if (useMongo()) {
+  if (mongoEnabled()) {
     const col = (await mongo()).collection<Reservation>("reservations");
     await col.updateOne({ id }, { $set: update });
     const doc = await col.findOne({ id });
@@ -168,7 +168,7 @@ export async function updateReservation(id: string, patch: Partial<Reservation>)
 // ---------- Handoffs ----------
 
 export async function insertHandoff(h: Handoff): Promise<void> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     await (await mongo()).collection<Handoff>("handoffs").insertOne({ ...h });
     return;
   }
@@ -176,7 +176,7 @@ export async function insertHandoff(h: Handoff): Promise<void> {
 }
 
 export async function listHandoffs(): Promise<Handoff[]> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     const docs = await (await mongo()).collection<Handoff>("handoffs").find().sort({ createdAt: -1 }).limit(100).toArray();
     return docs.map(strip);
   }
@@ -184,7 +184,7 @@ export async function listHandoffs(): Promise<Handoff[]> {
 }
 
 export async function resolveHandoff(id: string): Promise<void> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     await (await mongo()).collection<Handoff>("handoffs").updateOne({ id }, { $set: { status: "resolved" } });
     return;
   }
@@ -199,7 +199,7 @@ export async function resolveHandoff(id: string): Promise<void> {
 export async function logEvent(e: Omit<EventRecord, "id" | "createdAt">): Promise<void> {
   const rec: EventRecord = { ...e, id: newId(), createdAt: new Date().toISOString() };
   try {
-    if (useMongo()) {
+    if (mongoEnabled()) {
       await (await mongo()).collection<EventRecord>("events").insertOne(rec);
       return;
     }
@@ -214,11 +214,11 @@ export async function logEvent(e: Omit<EventRecord, "id" | "createdAt">): Promis
 }
 
 export async function eventsSince(isoDate: string): Promise<EventRecord[]> {
-  if (useMongo()) {
+  if (mongoEnabled()) {
     const docs = await (await mongo()).collection<EventRecord>("events").find({ createdAt: { $gte: isoDate } }).toArray();
     return docs.map(strip);
   }
   return withFile((d) => d.events.filter((e) => e.createdAt >= isoDate));
 }
 
-export const storageMode = () => (useMongo() ? "MongoDB Atlas" : "Local file (.data/db.json)");
+export const storageMode = () => (mongoEnabled() ? "MongoDB Atlas" : "Local file (.data/db.json)");

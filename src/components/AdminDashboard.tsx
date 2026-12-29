@@ -1,0 +1,332 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+type Overview = {
+  rangeDays: number;
+  storage: string;
+  aiEnabled: boolean;
+  totals: {
+    visits: number; aiVisits: number; chats: number; reservations: number; chatBookings: number; formBookings: number;
+    aiBookings: number; cancellations: number; handoffs: number; errors: number;
+    conversionRate: number; chatToBookingRate: number; automationRate: number; avgLatencyMs: number;
+  };
+  bySource: { source: string; ai: boolean; visits: number; chats: number; reservations: number }[];
+  series: { date: string; visits: number; chats: number; reservations: number }[];
+  tools: { name: string; count: number }[];
+  recentQuestions: { q: string; source: string; at: string }[];
+  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; occasion?: string; notes?: string; status: string; channel: string; source: string }[];
+  handoffs: { id: string; reason: string; summary: string; name?: string; contact?: string; status: string; createdAt: string }[];
+};
+
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+const time12 = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "pm" : "am"}`;
+};
+const shortDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const TOOL_LABEL: Record<string, string> = {
+  search_menu: "Menu search", get_restaurant_info: "Restaurant info", check_availability: "Availability check",
+  create_reservation: "Booking", find_reservation: "Booking lookup", cancel_reservation: "Cancellation",
+  reschedule_reservation: "Reschedule", escalate_to_human: "Handoff to staff",
+};
+
+function Tile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return (
+    <div className="rounded-2xl bg-white p-5 ring-1 ring-stone-200">
+      <p className="text-sm text-stone-500">{label}</p>
+      <p className="mt-1 text-3xl font-semibold tabular-nums text-ink">{value}</p>
+      {hint && <p className="mt-1 text-xs text-stone-500">{hint}</p>}
+    </div>
+  );
+}
+
+/** One measure per chart (no shared or dual axis). Bars: thin, 4px rounded top, 2px gaps, hover value. */
+function DailyBars({ title, data, field }: { title: string; data: Overview["series"]; field: "visits" | "chats" | "reservations" }) {
+  const max = Math.max(1, ...data.map((d) => d[field]));
+  const total = data.reduce((s, d) => s + d[field], 0);
+  return (
+    <figure className="rounded-2xl bg-white p-5 ring-1 ring-stone-200">
+      <figcaption className="flex items-baseline justify-between">
+        <span className="text-sm font-medium text-stone-700">{title}</span>
+        <span className="text-sm tabular-nums text-stone-500">{total} in 14 days</span>
+      </figcaption>
+      <div className="relative mt-4 flex h-28 items-end gap-[2px] border-b border-stone-200">
+        {data.map((d) => (
+          <div key={d.date} className="group relative flex h-full flex-1 items-end justify-center" tabIndex={0} aria-label={`${shortDate(d.date)}: ${d[field]}`}>
+            <div className="w-full max-w-[18px] rounded-t-[4px] bg-olive-600 group-hover:bg-olive-800" style={{ height: `${(d[field] / max) * 100}%`, minHeight: d[field] ? 4 : 0 }} />
+            <div className="pointer-events-none absolute bottom-full z-10 mb-1 hidden whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs text-white group-hover:block group-focus:block">
+              {shortDate(d.date)}: <b>{d[field]}</b>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[11px] text-stone-500">
+        <span>{shortDate(data[0]?.date ?? "")}</span>
+        <span>Today</span>
+      </div>
+    </figure>
+  );
+}
+
+export default function AdminDashboard() {
+  const [data, setData] = useState<Overview | null>(null);
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const headers = useCallback((): HeadersInit => {
+    const pw = typeof window !== "undefined" ? sessionStorage.getItem("oe_admin") : null;
+    return pw ? { "x-admin-password": pw, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
+  }, []);
+
+  const load = useCallback(async () => {
+    const res = await fetch("/api/admin/overview", { headers: headers(), cache: "no-store" });
+    if (res.status === 401) {
+      setNeedsPassword(true);
+      return;
+    }
+    setNeedsPassword(false);
+    setData((await res.json()) as Overview);
+  }, [headers]);
+
+  useEffect(() => {
+    const first = setTimeout(load, 0);
+    const t = setInterval(load, 15_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [load]);
+
+  async function setStatus(id: string, status: string) {
+    await fetch(`/api/admin/reservations/${id}`, { method: "PATCH", headers: headers(), body: JSON.stringify({ status }) });
+    void load();
+  }
+  async function resolve(id: string) {
+    await fetch(`/api/admin/handoffs/${id}`, { method: "PATCH", headers: headers() });
+    void load();
+  }
+
+  if (needsPassword) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-cream px-5">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            sessionStorage.setItem("oe_admin", password);
+            await load();
+            setError("Wrong password");
+          }}
+          className="w-full max-w-sm rounded-3xl bg-white p-8 ring-1 ring-stone-200"
+        >
+          <h1 className="font-display text-2xl font-semibold">Owner dashboard</h1>
+          <label className="mt-4 block text-sm font-medium">
+            Password
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5" />
+          </label>
+          {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+          <button className="mt-4 w-full rounded-xl bg-olive-800 py-2.5 font-semibold text-white">Sign in</button>
+        </form>
+      </div>
+    );
+  }
+
+  if (!data) return <p className="p-10 text-stone-500">Loading dashboard…</p>;
+  const t = data.totals;
+  const today = data.upcoming.filter((r) => r.date === data.upcoming[0]?.date);
+
+  return (
+    <div className="min-h-screen bg-cream">
+      <header className="border-b border-stone-200 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div>
+            <Link href="/" className="font-display text-xl font-semibold text-olive-900">Olive &amp; Ember</Link>
+            <span className="ml-3 text-sm text-stone-500">Owner dashboard · last {data.rangeDays} days</span>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className={`rounded-full px-3 py-1 font-medium ${data.aiEnabled ? "bg-olive-100 text-olive-800" : "bg-amber-100 text-amber-800"}`}>
+              AI host: {data.aiEnabled ? "on" : "off (add GEMINI_API_KEY)"}
+            </span>
+            <span className="rounded-full bg-stone-100 px-3 py-1 font-medium text-stone-700">Storage: {data.storage}</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-8 px-5 py-8">
+        {/* Funnel */}
+        <section>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Funnel</h2>
+          <div className="mt-3 grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Tile label="Website visits" value={t.visits} hint={`${t.aiVisits} from AI assistants`} />
+            <Tile label="Chats with Olive" value={t.chats} hint={`${pct(t.automationRate)} handled without staff`} />
+            <Tile label="Reservations" value={t.reservations} hint={`${t.chatBookings} via chat · ${t.formBookings} via form`} />
+            <Tile label="Visit to booking" value={pct(t.conversionRate)} hint={`${pct(t.chatToBookingRate)} of chats end in a booking`} />
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Tile label="Bookings from AI search" value={t.aiBookings} hint="ChatGPT, Perplexity, Gemini, Copilot…" />
+            <Tile label="Handoffs to staff" value={t.handoffs} />
+            <Tile label="Cancellations" value={t.cancellations} />
+            <Tile label="Avg. reply time" value={t.avgLatencyMs ? `${(t.avgLatencyMs / 1000).toFixed(1)}s` : "—"} hint={t.errors ? `${t.errors} errors` : "No errors"} />
+          </div>
+        </section>
+
+        {/* Daily charts */}
+        <section className="grid gap-4 lg:grid-cols-3">
+          <DailyBars title="Visits per day" data={data.series} field="visits" />
+          <DailyBars title="Chats per day" data={data.series} field="chats" />
+          <DailyBars title="Reservations per day" data={data.series} field="reservations" />
+        </section>
+
+        <section className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+          {/* Upcoming reservations */}
+          <div className="rounded-2xl bg-white ring-1 ring-stone-200">
+            <div className="flex items-center justify-between border-b border-stone-200 px-5 py-4">
+              <h2 className="font-semibold">Upcoming reservations</h2>
+              <span className="text-sm text-stone-500">{data.upcoming.filter((r) => r.status === "confirmed").length} confirmed · next 14 days</span>
+            </div>
+            {data.upcoming.length === 0 ? (
+              <p className="px-5 py-10 text-center text-sm text-stone-500">No reservations yet. Book one through the chat or the Reserve page.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
+                    <tr>
+                      <th className="px-5 py-2 font-medium">When</th>
+                      <th className="px-3 py-2 font-medium">Guest</th>
+                      <th className="px-3 py-2 font-medium">Size</th>
+                      <th className="px-3 py-2 font-medium">Booked via</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {data.upcoming.map((r) => (
+                      <tr key={r.id} className={r.status === "cancelled" ? "text-stone-400" : ""}>
+                        <td className="whitespace-nowrap px-5 py-3">
+                          <p className="font-medium">{shortDate(r.date)}</p>
+                          <p className="text-stone-500">{time12(r.time)}</p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <p className="font-medium">{r.name}</p>
+                          <p className="text-xs text-stone-500">{r.phone} · <span className="font-mono">{r.code}</span></p>
+                          {(r.occasion || r.notes) && <p className="mt-0.5 text-xs text-amber-800">{[r.occasion, r.notes].filter(Boolean).join(" · ")}</p>}
+                        </td>
+                        <td className="px-3 py-3 tabular-nums">{r.partySize}</td>
+                        <td className="px-3 py-3">
+                          <p className="capitalize">{r.channel}</p>
+                          <p className="text-xs text-stone-500">{r.source}</p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium capitalize">{r.status.replace("_", " ")}</span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-right">
+                          {r.status === "confirmed" && (
+                            <>
+                              <button onClick={() => setStatus(r.id, "seated")} className="rounded-lg px-2 py-1 text-xs font-medium text-olive-700 hover:bg-olive-50">Seated</button>
+                              <button onClick={() => setStatus(r.id, "cancelled")} className="rounded-lg px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50">Cancel</button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {today.length > 0 && <p className="border-t border-stone-100 px-5 py-3 text-xs text-stone-500">Next service: {shortDate(today[0].date)}, {today.reduce((s, r) => s + (r.status !== "cancelled" ? r.partySize : 0), 0)} covers booked.</p>}
+          </div>
+
+          {/* Handoffs */}
+          <div className="rounded-2xl bg-white ring-1 ring-stone-200">
+            <div className="border-b border-stone-200 px-5 py-4">
+              <h2 className="font-semibold">Needs a person</h2>
+              <p className="text-sm text-stone-500">Conversations Olive passed to staff</p>
+            </div>
+            {data.handoffs.length === 0 ? (
+              <p className="px-5 py-10 text-center text-sm text-stone-500">Nothing waiting.</p>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {data.handoffs.map((h) => (
+                  <li key={h.id} className={`px-5 py-4 text-sm ${h.status === "resolved" ? "opacity-50" : ""}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{h.reason.replace(/_/g, " ")}</span>
+                      {h.status === "open" ? (
+                        <button onClick={() => resolve(h.id)} className="text-xs font-medium text-olive-700 hover:underline">Mark resolved</button>
+                      ) : (
+                        <span className="text-xs text-stone-500">Resolved</span>
+                      )}
+                    </div>
+                    <p className="mt-2">{h.summary}</p>
+                    <p className="mt-1 text-xs text-stone-500">{[h.name, h.contact].filter(Boolean).join(" · ") || "No contact left"} · {new Date(h.createdAt).toLocaleString()}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        <section className="grid gap-6 lg:grid-cols-3">
+          {/* Sources */}
+          <div className="rounded-2xl bg-white ring-1 ring-stone-200 lg:col-span-1">
+            <h2 className="border-b border-stone-200 px-5 py-4 font-semibold">Where guests come from</h2>
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs uppercase tracking-wide text-stone-500">
+                <tr><th className="px-5 py-2 font-medium">Source</th><th className="px-2 py-2 text-right font-medium">Visits</th><th className="px-2 py-2 text-right font-medium">Chats</th><th className="px-5 py-2 text-right font-medium">Bookings</th></tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {data.bySource.length === 0 && <tr><td colSpan={4} className="px-5 py-6 text-center text-stone-500">No visits yet</td></tr>}
+                {data.bySource.map((s) => (
+                  <tr key={s.source}>
+                    <td className="px-5 py-2.5">
+                      {s.source}
+                      {s.ai && <span className="ml-2 rounded bg-ember-500/10 px-1.5 py-0.5 text-[10px] font-bold text-ember-600">AI</span>}
+                    </td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{s.visits}</td>
+                    <td className="px-2 py-2.5 text-right tabular-nums">{s.chats}</td>
+                    <td className="px-5 py-2.5 text-right tabular-nums">{s.reservations}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="border-t border-stone-100 px-5 py-3 text-xs text-stone-500">Test it: open the site with <span className="font-mono">?utm_source=chatgpt.com</span> in a private window.</p>
+          </div>
+
+          {/* Questions */}
+          <div className="rounded-2xl bg-white ring-1 ring-stone-200">
+            <h2 className="border-b border-stone-200 px-5 py-4 font-semibold">What guests ask first</h2>
+            {data.recentQuestions.length === 0 ? (
+              <p className="px-5 py-6 text-center text-sm text-stone-500">No chats yet</p>
+            ) : (
+              <ul className="divide-y divide-stone-100 text-sm">
+                {data.recentQuestions.map((q, i) => (
+                  <li key={i} className="px-5 py-2.5">&ldquo;{q.q}&rdquo; <span className="text-xs text-stone-500">· {q.source}</span></li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Tools */}
+          <div className="rounded-2xl bg-white ring-1 ring-stone-200">
+            <h2 className="border-b border-stone-200 px-5 py-4 font-semibold">What Olive did</h2>
+            {data.tools.length === 0 ? (
+              <p className="px-5 py-6 text-center text-sm text-stone-500">No actions yet</p>
+            ) : (
+              <ul className="space-y-3 px-5 py-4 text-sm">
+                {data.tools.map((tool) => (
+                  <li key={tool.name}>
+                    <div className="flex justify-between"><span>{TOOL_LABEL[tool.name] ?? tool.name}</span><span className="tabular-nums text-stone-500">{tool.count}</span></div>
+                    <div className="mt-1 h-1.5 rounded-full bg-stone-100">
+                      <div className="h-1.5 rounded-full bg-olive-600" style={{ width: `${(tool.count / data.tools[0].count) * 100}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
