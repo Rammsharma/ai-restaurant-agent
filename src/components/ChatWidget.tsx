@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { context, gaEvent, track } from "@/lib/client";
 import { Price } from "./Price";
 import { useCurrency } from "@/lib/useCurrency";
@@ -101,6 +101,17 @@ export default function ChatWidget() {
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Grow the box with the text (up to ~4 lines); only then allow scrolling inside it.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const border = el.offsetHeight - el.clientHeight;
+    const max = 120;
+    const needed = el.scrollHeight + border;
+    el.style.height = `${Math.min(needed, max)}px`;
+    el.style.overflowY = needed > max ? "auto" : "hidden";
+  }, [input, open]);
 
   useEffect(() => {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-40)));
@@ -233,8 +244,8 @@ export default function ChatWidget() {
                   void send(input);
                 }
               }}
-              placeholder="Ask about the menu or book a table…"
-              className="max-h-28 flex-1 resize-none rounded-2xl border border-line bg-bg px-3.5 py-2.5 text-[15px] text-fg outline-none placeholder:text-muted focus:border-gold"
+              placeholder="Ask Olive anything…"
+              className="block min-h-11 flex-1 resize-none overflow-hidden rounded-2xl border border-line bg-bg px-3.5 py-2.5 text-[15px] leading-6 text-fg outline-none [scrollbar-width:thin] placeholder:text-muted focus:border-gold"
             />
             <button type="submit" disabled={busy || !input.trim()} className="h-11 rounded-2xl bg-primary px-4 font-semibold text-primary-fg transition hover:opacity-90 disabled:opacity-40">
               Send

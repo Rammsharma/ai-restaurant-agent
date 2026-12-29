@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { context, gaEvent } from "@/lib/client";
+import { saveBooking } from "@/lib/myBookings";
 import type { PreorderMenuItem } from "@/lib/restaurant";
 import PreorderPicker, { orderLines, type Order } from "./PreorderPicker";
 import TokenBox, { type QuoteView } from "./TokenBox";
@@ -115,6 +116,8 @@ export default function ReservationForm({
         setError(data.error + (data.alternatives?.length ? ` Try ${data.alternatives.join(", ")}.` : ""));
         return;
       }
+      // Remember it on this device for "My booking".
+      saveBooking(data.data.code, form.phone, `${data.data.dateLabel}, ${data.data.timeLabel}`);
       if (data.data.payment) {
         // The table is held while the guest pays the token.
         gaEvent("reservation_token_started", { channel: "form", party_size: party });
@@ -151,7 +154,7 @@ export default function ReservationForm({
         {done.tableRoom && <p className="mt-3 text-sm text-muted">{done.table?.split(" ").join(" · ")} is in the {done.tableRoom}.</p>}
         <p className="mt-4 text-sm text-muted">Keep this code to change or cancel with Olive. {holdPolicy}</p>
         <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
-          <Link href={`/manage?code=${done.code}`} className="font-semibold text-gold underline underline-offset-4">Change booking or add food</Link>
+          <Link href={`/manage?code=${done.code}`} className="font-semibold text-gold underline underline-offset-4">Track, change or add food</Link>
           <button onClick={() => { setDone(null); setOrder({}); setForm({ name: "", phone: "", email: "", occasion: "", notes: "" }); }} className="font-semibold text-muted underline underline-offset-4">
             Make another booking
           </button>

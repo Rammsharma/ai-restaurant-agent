@@ -243,6 +243,15 @@ export async function findPayment(id: string): Promise<Payment | null> {
   return withFile((d) => d.payments?.find((p) => p.id === id) ?? null);
 }
 
+/** The newest unpaid token for a booking, if any (so the guest can finish paying). */
+export async function findPendingPayment(reservationId: string): Promise<Payment | null> {
+  if (mongoEnabled()) {
+    const doc = await (await mongo()).collection<Payment>("payments").find({ reservationId, status: "pending" }).sort({ createdAt: -1 }).limit(1).next();
+    return doc ? strip(doc) : null;
+  }
+  return withFile((d) => [...(d.payments ?? [])].filter((p) => p.reservationId === reservationId && p.status === "pending").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null);
+}
+
 export async function updatePayment(id: string, patch: Partial<Payment>): Promise<Payment | null> {
   if (mongoEnabled()) {
     const col = (await mongo()).collection<Payment>("payments");

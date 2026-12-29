@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { forgetBooking, saveBooking, savedBookings, type SavedBooking } from "@/lib/myBookings";
 import type { PreorderMenuItem } from "@/lib/restaurant";
 import PreorderPicker, { orderLines, type Order } from "./PreorderPicker";
 import { Price } from "./Price";
@@ -12,13 +13,17 @@ interface Booking {
   table?: string; tableRoom?: string; notes?: string; status: string; paidUsd: number; preorderTotalUsd: number;
   preorder: { id: string; name: string; qty: number; priceUsd: number }[];
 }
+interface PendingPayment { payPath: string; amountUsd: number; holdUntil?: string }
 interface Slot { time: string; label: string; tablesLeft: number; status: string; note: string }
 
 const input = "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-fg outline-none transition focus:border-gold focus:ring-2 focus:ring-gold/20";
 const toOrder = (b: Booking): Order => Object.fromEntries(b.preorder.map((l) => [l.id, l.qty]));
 
 export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: PreorderMenuItem[]; maxParty: number; tokenNote: string }) {
-  const [code, setCode] = useState(useSearchParams().get("code") ?? "");
+  const codeParam = useSearchParams().get("code") ?? "";
+  const [code, setCode] = useState(codeParam);
+  const [saved, setSaved] = useState<SavedBooking[]>([]);
+  const [pending, setPending] = useState<PendingPayment | null>(null);
   const [last4, setLast4] = useState("");
   const [booking, setBooking] = useState<Booking | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,8 +39,8 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
   const [slots, setSlots] = useState<{ key: string; list: Slot[]; reason?: string } | null>(null);
   const [quoted, setQuoted] = useState<{ key: string; quote: QuoteView | null; error: string | null } | null>(null);
 
-  const api = (action: string, extra: Record<string, unknown> = {}) =>
-    fetch("/api/manage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, phone_last4: last4, action, ...extra }) }).then((r) => r.json());
+  const api = (action: string, extra: Record<string, unknown> = {}, who = { code, last4 }) =>
+    fetch("/api/manage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: who.code, phone_last4: who.last4, action, ...extra }) }).then((r) => r.json());
 
   function adopt(b: Booking) {
     setBooking(b);
@@ -46,15 +51,37 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
     setNotes(b.notes ?? "");
   }
 
-  async function lookup(e: React.FormEvent) {
-    e.preventDefault();
+  async function open(c: string, l4: string) {
     setBusy(true);
     setError(null);
-    const d = (await api("lookup")) as { ok: boolean; data?: Booking; error?: string };
+    setMessage(null);
+    const d = (await api("lookup", {}, { code: c, last4: l4 })) as { ok: boolean; data?: Booking; pendingPayment?: PendingPayment | null; error?: string };
     setBusy(false);
     if (!d.ok || !d.data) return setError(d.error ?? "Not found.");
+    setCode(c);
+    setLast4(l4);
+    setPending(d.pendingPayment ?? null);
+    saveBooking(d.data.code, l4, `${d.data.dateLabel}, ${d.data.timeLabel}`);
     adopt(d.data);
   }
+
+  function lookup(e: React.FormEvent) {
+    e.preventDefault();
+    void open(code.trim().toUpperCase(), last4);
+  }
+
+  // Bookings made on this device; open straight away when the link names one of them.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const list = savedBookings();
+      setSaved(list);
+      const match = list.find((b) => b.code === codeParam.toUpperCase());
+      if (match) void open(match.code, match.last4);
+    }, 0);
+    return () => clearTimeout(t);
+    // Runs once on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Times for the chosen date and party, not counting this booking against itself.
   const slotKey = booking ? `${date}|${party}` : "";
@@ -125,22 +152,52 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
 
   if (!booking) {
     return (
-      <form onSubmit={lookup} className="mt-10 grid gap-4 rounded-[28px] border border-line bg-surface p-7 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <label className="text-sm font-medium">Booking code<input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="OE-AB12C" className={`${input} mt-1 font-mono`} /></label>
-        <label className="text-sm font-medium">Last 4 digits of phone<input required inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} className={`${input} mt-1`} /></label>
-        <button disabled={busy} className="rounded-full bg-primary px-7 py-3.5 text-xs font-semibold tracking-[0.2em] text-primary-fg uppercase disabled:opacity-40">{busy ? "Finding…" : "Find booking"}</button>
-        {error && <p className="text-sm text-red-600 sm:col-span-3">{error}</p>}
-      </form>
+      <div className="mt-10 space-y-6">
+        {saved.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">Booked on this device</p>
+            <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+              {saved.map((b) => (
+                <li key={b.code} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+                  <button onClick={() => open(b.code, b.last4)} disabled={busy} className="min-w-0 text-left">
+                    <p className="font-mono text-sm font-semibold text-gold">{b.code}</p>
+                    <p className="truncate text-sm text-muted">{b.label ?? "View booking"}</p>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <button onClick={() => open(b.code, b.last4)} disabled={busy} className="rounded-full bg-primary px-4 py-2 text-[11px] font-semibold tracking-[0.15em] text-primary-fg uppercase">Open</button>
+                    <button onClick={() => { forgetBooking(b.code); setSaved(savedBookings()); }} aria-label={`Remove ${b.code} from this device`} title="Remove from this device" className="text-lg leading-none text-muted hover:text-fg">×</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <form onSubmit={lookup} className="grid gap-4 rounded-[28px] border border-line bg-surface p-7 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <p className="text-sm text-muted sm:col-span-3">{saved.length ? "Booked somewhere else? " : ""}Enter your booking code (from your confirmation) and the last 4 digits of the phone you booked with.</p>
+          <label className="text-sm font-medium">Booking code<input required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="OE-AB12C" className={`${input} mt-1 font-mono`} /></label>
+          <label className="text-sm font-medium">Last 4 digits of phone<input required inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} className={`${input} mt-1`} /></label>
+          <button disabled={busy} className="rounded-full bg-primary px-7 py-3.5 text-xs font-semibold tracking-[0.2em] text-primary-fg uppercase disabled:opacity-40">{busy ? "Finding…" : "Find booking"}</button>
+          {error && <p className="text-sm text-red-600 sm:col-span-3">{error}</p>}
+        </form>
+      </div>
     );
   }
 
   const editable = booking.status === "confirmed";
   return (
     <div className="mt-10 space-y-6">
+      <button onClick={() => { setBooking(null); setSaved(savedBookings()); setMessage(null); setError(null); }} className="text-sm font-semibold text-muted hover:text-fg">← My bookings</button>
+      <Tracker status={booking.status} holdUntil={pending?.holdUntil} />
+      {pending && booking.status === "pending_payment" && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
+          <p className="text-sm text-amber-900 dark:text-amber-200">Your table is held until the token is paid.</p>
+          <a href={pending.payPath} className="rounded-full bg-primary px-5 py-2.5 text-xs font-semibold tracking-[0.15em] text-primary-fg uppercase">Pay token · <Price usd={pending.amountUsd} /></a>
+        </div>
+      )}
       <div className="rounded-[28px] border border-line bg-surface p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase"><span className="font-mono">{booking.code}</span> · {booking.status.replace("_", " ")}</p>
+            <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase"><span className="font-mono">{booking.code}</span> · {booking.status === "pending_payment" ? "awaiting token" : booking.status.replace("_", " ")}</p>
             <p className="mt-2 font-display text-3xl font-medium">{booking.dateLabel} at {booking.timeLabel}</p>
             <p className="mt-1 text-muted">Table for {booking.partySize} under {booking.name}</p>
           </div>
@@ -200,5 +257,32 @@ export default function ManageBooking({ menu, maxParty, tokenNote }: { menu: Pre
         </div>
       )}
     </div>
+  );
+}
+
+/** Where the booking is: made → confirmed → seated, or cancelled. */
+function Tracker({ status, holdUntil }: { status: string; holdUntil?: string }) {
+  const [now] = useState(() => Date.now());
+  if (status === "cancelled" || status === "no_show") {
+    return <p className="rounded-2xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm font-medium text-red-700 dark:text-red-300">{status === "cancelled" ? "This booking is cancelled." : "This booking was marked as a no-show."}</p>;
+  }
+  const expired = status === "pending_payment" && !!holdUntil && Date.parse(holdUntil) < now;
+  const steps = [
+    { label: "Booking made", done: true },
+    { label: status === "pending_payment" ? (expired ? "Hold expired, pay to retry" : "Waiting for token") : "Confirmed", done: status === "confirmed" || status === "seated" },
+    { label: "Seated, enjoy!", done: status === "seated" },
+  ];
+  const current = steps.findIndex((s) => !s.done);
+  return (
+    <ol className="grid grid-cols-3 gap-2 rounded-2xl border border-line bg-surface p-4" aria-label="Booking status">
+      {steps.map((s, i) => (
+        <li key={s.label} className="flex flex-col items-center gap-2 text-center" aria-current={i === current ? "step" : undefined}>
+          <span className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ${s.done ? "bg-emerald-600 text-white" : i === current ? (expired ? "bg-red-500 text-white" : "bg-amber-500 text-white") : "bg-surface-2 text-muted"}`}>
+            {s.done ? "✓" : i + 1}
+          </span>
+          <span className={`text-xs font-medium ${s.done || i === current ? "text-fg" : "text-muted"}`}>{s.label}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

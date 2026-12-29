@@ -2,6 +2,7 @@ import { z } from "zod";
 import { availability, checkDate } from "@/lib/availability";
 import { cancelReservation, findOwnReservation, modifyReservation, publicView } from "@/lib/reservations";
 import { DEPOSIT_RULES } from "@/lib/restaurant";
+import { findPendingPayment } from "@/lib/store";
 import { clientIp, json, rateLimited } from "@/lib/http";
 
 // Self-service: guests look up, change, add food to, or cancel a booking with its code
@@ -40,12 +41,16 @@ export async function POST(req: Request) {
   if (!found.ok) return json(found, 404);
 
   switch (b.action) {
-    case "lookup":
+    case "lookup": {
+      // A booking still waiting for its token links back to the payment page.
+      const pending = found.data.status === "pending_payment" ? await findPendingPayment(found.data.id) : null;
       return json({
         ok: true,
         data: publicView(found.data),
+        pendingPayment: pending ? { payPath: `/pay?id=${pending.id}`, amountUsd: pending.amountUsd, holdUntil: found.data.holdUntil } : null,
         rules: { changeFeeUsd: DEPOSIT_RULES.changeFeeUsd, preorderPercent: DEPOSIT_RULES.preorderPercent, preorderMinUsd: DEPOSIT_RULES.preorderMinUsd, refundHoursBefore: DEPOSIT_RULES.refundHoursBefore },
       });
+    }
     case "availability": {
       const date = b.date ?? found.data.date;
       const d = checkDate(date);

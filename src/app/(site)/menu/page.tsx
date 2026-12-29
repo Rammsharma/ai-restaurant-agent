@@ -59,7 +59,7 @@ export default function MenuPage() {
       </section>
 
       <DietScope>
-      <nav aria-label="Menu sections" className="sticky top-[107px] z-30 md:top-[69px] border-b border-line bg-bg/85 backdrop-blur-xl">
+      <nav aria-label="Menu sections" className="sticky top-[107px] z-30 lg:top-[69px] border-b border-line bg-bg/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-5 py-3 lg:px-8">
           <DietToggle counts={COUNTS} />
           <span className="h-6 w-px shrink-0 bg-line" />
@@ -75,7 +75,7 @@ export default function MenuPage() {
 
       <div className="mx-auto max-w-7xl px-5 lg:px-8">
         {SECTIONS.map(({ title: cat, note, items }) => (
-          <section key={cat} id={anchor(cat)} {...flags(items)} className="scroll-mt-44 pt-20 md:scroll-mt-36">
+          <section key={cat} id={anchor(cat)} {...flags(items)} className="scroll-mt-44 pt-20 lg:scroll-mt-36">
             <div className="flex items-end gap-6">
               <div>
                 <h2 className="font-display text-5xl font-medium">{cat}</h2>
