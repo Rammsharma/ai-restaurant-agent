@@ -111,6 +111,7 @@ export async function overview(days = 30) {
       id: r.id, code: r.code, name: r.name, phone: r.phone, email: r.email, date: r.date, time: r.time,
       partySize: r.partySize, table: r.table, paidUsd: r.paidUsd ?? 0, refundDueUsd: r.refundDueUsd ?? 0,
       preorder: (r.preorder ?? []).map((l) => `${l.qty} × ${l.name}`), occasion: r.occasion, notes: r.notes, status: r.status, channel: r.channel, source: r.source,
+      coupon: r.coupon ? { code: r.coupon.code, off: r.coupon.percentOff ? `${r.coupon.percentOff}%` : `$${r.coupon.amountOffUsd ?? 0}` } : undefined,
     })),
     handoffs: allHandoffs.slice(0, 30),
   };

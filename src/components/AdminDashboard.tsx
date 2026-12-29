@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import CustomersPanel from "./CustomersPanel";
 import SalesPanel from "./admin/SalesPanel";
 import TablesPanel from "./TablesPanel";
+import FloorView from "./admin/FloorView";
+import OffersPanel from "./admin/OffersPanel";
 
 type Overview = {
   rangeDays: number;
@@ -19,7 +21,7 @@ type Overview = {
   series: { date: string; visits: number; chats: number; reservations: number }[];
   tools: { name: string; count: number }[];
   recentQuestions: { q: string; source: string; at: string }[];
-  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; table?: string; paidUsd: number; refundDueUsd: number; preorder: string[]; occasion?: string; notes?: string; status: string; channel: string; source: string }[];
+  upcoming: { id: string; code: string; name: string; phone: string; email?: string; date: string; time: string; partySize: number; table?: string; paidUsd: number; refundDueUsd: number; preorder: string[]; occasion?: string; notes?: string; status: string; channel: string; source: string; coupon?: { code: string; off: string } }[];
   handoffs: { id: string; reason: string; summary: string; name?: string; contact?: string; status: string; createdAt: string }[];
 };
 
@@ -78,6 +80,7 @@ const TABS = [
   { id: "bookings", label: "Bookings", icon: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" },
   { id: "customers", label: "Customers", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" },
   { id: "tables", label: "Tables", icon: "M3 7h18M5 7v13M19 7v13M8 11h8M12 3v4" },
+  { id: "offers", label: "Offers", icon: "M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01" },
   { id: "web", label: "Website & AI", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -286,6 +289,7 @@ export default function AdminDashboard() {
                                 {r.preorder.length > 0 && <p className="mt-0.5 text-xs text-stone-600">Pre-order: {r.preorder.join(", ")}</p>}
                                 <div className="mt-1 flex flex-wrap gap-1">
                                   {r.paidUsd > 0 && <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">Token paid ${r.paidUsd}</span>}
+                                  {r.coupon && <span className="rounded border border-dashed border-olive-600 bg-olive-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-olive-800">{r.coupon.code} −{r.coupon.off}</span>}
                                   {r.refundDueUsd > 0 && <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-800">Refund due ${r.refundDueUsd}</span>}
                                 </div>
                               </td>
@@ -356,9 +360,12 @@ export default function AdminDashboard() {
           {tab === "tables" && (
             <>
               <h2 className="text-2xl font-semibold tracking-tight text-ink">Tables &amp; floor plan</h2>
+              <FloorView headers={headers} />
         <TablesPanel headers={headers} upcoming={data.upcoming} today={today[0]?.date} />
             </>
           )}
+
+          {tab === "offers" && <OffersPanel headers={headers} />}
 
           {tab === "web" && (
             <>

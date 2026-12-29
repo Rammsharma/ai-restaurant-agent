@@ -11,7 +11,7 @@ import TokenBox, { type QuoteView } from "./TokenBox";
 
 // Slots, labels ("Only 2 left") and the assigned table all come from the server.
 interface Slot { time: string; label: string; service: string; tablesLeft: number; status: "available" | "few" | "full"; note: string }
-interface Confirmed { code: string; dateLabel: string; timeLabel: string; partySize: number; name: string; table?: string; tableRoom?: string }
+interface Confirmed { code: string; dateLabel: string; timeLabel: string; partySize: number; name: string; table?: string; tableRoom?: string; coupon?: { code: string; label: string } }
 
 function todayIn(tz: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -58,11 +58,16 @@ export default function ReservationForm({
   const [quoted, setQuoted] = useState<{ key: string; quote: QuoteView | null; error: string | null } | null>(null);
   const router = useRouter();
   const [account, setAccount] = useState<Account | null>(null);
+  // Promo code: checked on the server when applied, and again when booking.
+  const [promoInput, setPromoInput] = useState("");
+  const [promo, setPromo] = useState<{ code: string; label: string; title: string } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
   const needsLogin = !!account?.enabled && !account.user;
   const lines = orderLines(order);
   const phoneOk = form.phone.replace(/\D/g, "").length >= 10;
   // Ask the server what token (if any) is due once it knows the time and phone.
-  const quoteKey = time && phoneOk ? JSON.stringify([date, time, party, form.phone, lines]) : "";
+  const quoteKey = time && phoneOk ? JSON.stringify([date, time, party, form.phone, lines, promo?.code]) : "";
   const quote = quoted?.key === quoteKey ? quoted.quote : null;
   const quoteError = quoted?.key === quoteKey ? quoted.error : null;
 
@@ -73,7 +78,7 @@ export default function ReservationForm({
       fetch("/api/reservations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preview: true, name: form.name.trim().length >= 2 ? form.name : "Guest", phone: form.phone, date, time, partySize: party, preorder: lines }),
+        body: JSON.stringify({ preview: true, name: form.name.trim().length >= 2 ? form.name : "Guest", phone: form.phone, date, time, partySize: party, preorder: lines, promoCode: promo?.code }),
       })
         .then((r) => r.json())
         .then((d: { ok: boolean; data?: { quote?: QuoteView }; error?: string }) => {
@@ -114,7 +119,7 @@ export default function ReservationForm({
     let cancelled = false;
     const t = setTimeout(() => {
       try {
-        const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as { date: string; time: string; party: number; occasion?: string; notes?: string; order?: Order } | null;
+        const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as { date: string; time: string; party: number; occasion?: string; notes?: string; order?: Order; promo?: string } | null;
         if (saved && saved.date >= todayIn(timezone)) {
           setDate(saved.date);
           setParty(saved.party);
@@ -122,7 +127,11 @@ export default function ReservationForm({
           setOrder(saved.order ?? {});
           if (saved.order && Object.keys(saved.order).length) setShowFood(true);
           setForm((f) => ({ ...f, occasion: saved.occasion ?? "", notes: saved.notes ?? "" }));
+          if (saved.promo) setPromoInput(saved.promo);
         }
+        // A "Book with NEW10" link from a promo banner.
+        const fromLink = new URLSearchParams(window.location.search).get("promo");
+        if (fromLink) setPromoInput(fromLink.toUpperCase().slice(0, 30));
       } catch {}
       fetch("/api/account/me", { cache: "no-store" })
         .then((r) => r.json())
@@ -143,8 +152,30 @@ export default function ReservationForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  async function applyPromo() {
+    const code = promoInput.trim().toUpperCase();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoError(null);
+    try {
+      const res = await fetch("/api/promo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, phone: form.phone || undefined, partySize: party }) });
+      const d = (await res.json()) as { ok: boolean; code?: string; label?: string; title?: string; error?: string };
+      if (d.ok && d.code) {
+        setPromo({ code: d.code, label: d.label ?? "", title: d.title ?? "" });
+        setPromoInput(d.code);
+      } else {
+        setPromo(null);
+        setPromoError(d.error ?? "That code didn't work.");
+      }
+    } catch {
+      setPromoError("Couldn't check the code. Please try again.");
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
   function goLogin(to: "login" | "register" = "login") {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ date, time: picked, party, occasion: form.occasion, notes: form.notes, order }));
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ date, time: picked, party, occasion: form.occasion, notes: form.notes, order, promo: promo?.code ?? promoInput }));
     router.push(`/${to}?next=/reserve&reason=book`);
   }
 
@@ -158,7 +189,7 @@ export default function ReservationForm({
       const res = await fetch("/api/reservations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, date, time, partySize: party, preorder: lines, ...context() }),
+        body: JSON.stringify({ ...form, date, time, partySize: party, preorder: lines, promoCode: promo?.code, ...context() }),
       });
       const data = (await res.json()) as { ok: boolean; data?: Confirmed & { payment?: { payPath: string } }; error?: string; alternatives?: string[]; needsLogin?: boolean };
       if (data.needsLogin) return goLogin();
@@ -201,12 +232,17 @@ export default function ReservationForm({
             </div>
           )}
         </div>
+        {done.coupon && (
+          <p className="mt-3 rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-300">
+            <span className="font-mono font-semibold">{done.coupon.code}</span>: {done.coupon.label}. Show this booking when you pay.
+          </p>
+        )}
         {done.tableRoom && <p className="mt-3 text-sm text-muted">{done.table?.split(" ").join(" · ")} is in the {done.tableRoom}.</p>}
         <p className="mt-4 text-sm text-muted">{account?.user ? "It's saved in your account." : "Keep this code to change or cancel with Olive."} {holdPolicy}</p>
         <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
           <Link href={`/manage?code=${done.code}`} className="font-semibold text-gold underline underline-offset-4">Track, change or add food</Link>
           {account?.user && <Link href="/account" className="font-semibold text-gold underline underline-offset-4">My bookings</Link>}
-          <button onClick={() => { setDone(null); setOrder({}); const p = account?.profile; setForm({ name: p?.full_name ?? "", phone: p?.mobile_number ?? "", email: p?.email ?? "", occasion: "", notes: "" }); }} className="font-semibold text-muted underline underline-offset-4">
+          <button onClick={() => { setDone(null); setOrder({}); setPromo(null); setPromoInput(""); const p = account?.profile; setForm({ name: p?.full_name ?? "", phone: p?.mobile_number ?? "", email: p?.email ?? "", occasion: "", notes: "" }); }} className="font-semibold text-muted underline underline-offset-4">
             Make another booking
           </button>
         </div>
@@ -328,6 +364,37 @@ export default function ReservationForm({
           <span className="text-muted">{lines.length ? `${lines.reduce((s, l) => s + l.qty, 0)} added` : showFood ? "−" : "+"}</span>
         </button>
         {showFood && <div className="mt-3"><PreorderPicker menu={menu} value={order} onChange={setOrder} /></div>}
+      </div>
+
+      <div className="mt-5 rounded-xl border border-dashed border-line p-4">
+        <label htmlFor="promo" className="text-sm font-medium">Promo code <span className="font-normal text-muted">(optional)</span></label>
+        {promo ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-emerald-500/10 px-4 py-3">
+            <p className="text-sm text-emerald-800 dark:text-emerald-300">
+              <span className="font-mono font-semibold tracking-wider">{promo.code}</span> applied: {promo.label}
+              <span className="block text-xs opacity-80">Your pre-order is discounted now; the rest comes off when you pay at the restaurant.</span>
+            </p>
+            <button type="button" onClick={() => { setPromo(null); setPromoInput(""); }} className="text-xs font-semibold text-muted underline underline-offset-4 hover:text-fg">Remove</button>
+          </div>
+        ) : (
+          <div className="mt-2 flex gap-2">
+            <input
+              id="promo"
+              value={promoInput}
+              onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoError(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void applyPromo(); } }}
+              placeholder="e.g. NEW10"
+              autoComplete="off"
+              aria-invalid={!!promoError}
+              aria-describedby={promoError ? "promo-err" : undefined}
+              className={`${input} font-mono tracking-wider uppercase`}
+            />
+            <button type="button" onClick={applyPromo} disabled={promoBusy || !promoInput.trim()} className="shrink-0 rounded-xl border border-line px-5 text-xs font-semibold tracking-[0.16em] uppercase transition hover:border-gold disabled:opacity-40">
+              {promoBusy ? "…" : "Apply"}
+            </button>
+          </div>
+        )}
+        {promoError && <p id="promo-err" role="alert" className="mt-2 text-sm text-red-600 dark:text-red-300">{promoError}</p>}
       </div>
 
       {quoteKey && (quoteError ? (

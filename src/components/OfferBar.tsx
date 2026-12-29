@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { activeOffers } from "@/lib/restaurant";
-import { useToday } from "@/lib/useToday";
+import { useOffers } from "@/lib/useOffers";
 import { convertText } from "@/lib/currency";
 import { useCurrency } from "@/lib/useCurrency";
 
 // Scrolling announcement bar with the current offers. Hover pauses it.
 export default function OfferBar() {
-  const offers = activeOffers(useToday());
+  const offers = useOffers() ?? [];
   const currency = useCurrency();
   const items = [...offers, ...offers]; // doubled so the loop is seamless
 

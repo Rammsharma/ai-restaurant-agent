@@ -1,9 +1,12 @@
-import { FAQS, MENU, OFFERS, POLICIES, RESTAURANT, fullAddress, hoursSummary } from "@/lib/restaurant";
+import { restaurantNow } from "@/lib/availability";
+import { FAQS, MENU, POLICIES, RESTAURANT, fullAddress, hoursSummary, liveOffers } from "@/lib/restaurant";
+import { listOffers } from "@/lib/store";
 
 // A plain-text summary for AI assistants (the llms.txt convention), generated from
 // the same data as the website so it never goes out of date.
 
-export function GET() {
+export async function GET() {
+  const offers = liveOffers(await listOffers(), restaurantNow().date);
   const url = RESTAURANT.siteUrl;
   const menu = ["Mediterranean", "Indian", "South Indian", "Indo-Chinese", "American", "Desserts", "Drinks"]
     .map((cat) => {
@@ -38,7 +41,7 @@ ${hoursSummary().map((h) => `- ${h.day}: ${h.text}`).join("\n")}
 - Allergies: ${POLICIES.allergies}
 
 ## Offers
-${OFFERS.map((o) => `- ${o.title} (${o.when}): ${o.detail}`).join("\n")}
+${offers.map((o) => `- ${o.title} (${o.when}): ${o.detail}${o.coupon ? ` Promo code ${o.coupon.code}.` : ""}`).join("\n")}
 
 ## Menu highlights
 ${menu}

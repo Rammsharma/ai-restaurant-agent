@@ -3,7 +3,7 @@ import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { MongoClient, type Db } from "mongodb";
-import { DEFAULT_TABLES, type DiningTable } from "./restaurant";
+import { DEFAULT_OFFERS, DEFAULT_TABLES, type DiningTable, type Offer } from "./restaurant";
 import { sb } from "./storeSupabase";
 import { adminSupabaseEnabled } from "./supabase/admin";
 
@@ -42,6 +42,8 @@ export interface Reservation {
   holdUntil?: string;
   /** Set when a paid token has to go back to the guest. */
   refundDueUsd?: number;
+  /** Promo code used for this booking (discount applies to the whole bill). */
+  coupon?: AppliedCoupon;
   occasion?: string;
   notes?: string;
   status: ReservationStatus;
@@ -50,6 +52,14 @@ export interface Reservation {
   sessionId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AppliedCoupon {
+  code: string;
+  offerId: string;
+  title: string;
+  percentOff?: number;
+  amountOffUsd?: number;
 }
 
 export interface PendingChange {
@@ -116,6 +126,7 @@ interface Data {
   events: EventRecord[];
   tables?: DiningTable[];
   payments?: Payment[];
+  offers?: Offer[];
 }
 
 export const newId = () => crypto.randomUUID();
@@ -351,6 +362,61 @@ export async function deleteTable(id: string): Promise<void> {
 // "R1 T2" before "R1 T10" before "R2 T1".
 const sortTables = (ts: DiningTable[]) => [...ts].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
 
+// ---------- Offers (managed from the dashboard) ----------
+
+/** All offers, seeded from DEFAULT_OFFERS the first time. */
+export async function listOffers(): Promise<Offer[]> {
+  const sortOffers = (os: Offer[]) => [...os].sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title));
+  if (supa()) {
+    let os = await sb.listOffers();
+    if (os.length === 0) {
+      await sb.upsertOffers(DEFAULT_OFFERS.map((o) => ({ ...o })));
+      os = await sb.listOffers();
+    }
+    return sortOffers(os);
+  }
+  if (mongoEnabled()) {
+    const col = (await mongo()).collection<Offer>("offers");
+    let docs = await col.find().toArray();
+    if (docs.length === 0) {
+      await col.insertMany(DEFAULT_OFFERS.map((o) => ({ ...o })));
+      docs = await col.find().toArray();
+    }
+    return sortOffers(docs.map(strip));
+  }
+  const stored = await withFile((d) => d.offers);
+  if (stored?.length) return sortOffers(stored);
+  return withFile((d) => {
+    if (!d.offers?.length) d.offers = DEFAULT_OFFERS.map((o) => ({ ...o }));
+    return sortOffers(d.offers);
+  }, true);
+}
+
+export async function saveOffer(o: Offer): Promise<void> {
+  await listOffers(); // seed first so saving one doesn't hide the defaults
+  if (supa()) return sb.upsertOffers([o]);
+  if (mongoEnabled()) {
+    await (await mongo()).collection<Offer>("offers").replaceOne({ id: o.id }, o, { upsert: true });
+    return;
+  }
+  await withFile((d) => {
+    const list = d.offers ?? [];
+    const i = list.findIndex((x) => x.id === o.id);
+    if (i >= 0) list[i] = o;
+    else list.push(o);
+    d.offers = list;
+  }, true);
+}
+
+export async function deleteOffer(id: string): Promise<void> {
+  if (supa()) return sb.deleteOffer(id);
+  if (mongoEnabled()) {
+    await (await mongo()).collection<Offer>("offers").deleteOne({ id });
+    return;
+  }
+  await withFile((d) => void (d.offers = (d.offers ?? []).filter((o) => o.id !== id)), true);
+}
+
 // ---------- Handoffs ----------
 
 export async function insertHandoff(h: Handoff): Promise<void> {
@@ -410,6 +476,21 @@ export async function eventsSince(isoDate: string): Promise<EventRecord[]> {
     return docs.map(strip);
   }
   return withFile((d) => d.events.filter((e) => e.createdAt >= isoDate));
+}
+
+/** Every booking made with this phone number (matched on the last 10 digits). */
+export async function reservationsByPhone(phone: string): Promise<Reservation[]> {
+  const last10 = phone.replace(/[^0-9]/g, "").slice(-10);
+  if (supa()) return sb.reservationsByPhone(last10);
+  const all = await reservationsBetween("0000-01-01", "9999-12-31");
+  return all.filter((r) => r.phone.replace(/[^0-9]/g, "").slice(-10) === last10);
+}
+
+/** Every booking that used this promo code. */
+export async function reservationsWithCoupon(code: string): Promise<Reservation[]> {
+  if (supa()) return sb.reservationsWithCoupon(code);
+  const all = await reservationsBetween("0000-01-01", "9999-12-31");
+  return all.filter((r) => r.coupon?.code === code);
 }
 
 /** A customer's bookings, newest first (Supabase only; empty otherwise). */

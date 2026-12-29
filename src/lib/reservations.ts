@@ -16,9 +16,11 @@ import {
   type PendingChange,
   type PreorderLine,
   type Reservation,
+  type AppliedCoupon,
 } from "./store";
 import { sendConfirmationEmail } from "./email";
 import { DuplicateSlotError } from "./storeSupabase";
+import { checkCoupon, couponLabel, discounted } from "./coupons";
 
 export const phoneDigits = (p: string) => p.replace(/\D/g, "");
 
@@ -40,6 +42,7 @@ export const reservationInput = z.object({
   occasion: z.string().trim().max(60).optional(),
   notes: z.string().trim().max(300).optional(),
   preorder: preorderInput,
+  promoCode: z.string().trim().max(30).optional(),
 });
 
 export type ReservationInput = z.infer<typeof reservationInput>;
@@ -88,6 +91,7 @@ export function publicView(r: Reservation) {
     preorderTotalUsd: preorderTotal(r.preorder),
     paidUsd: r.paidUsd ?? 0,
     refundDueUsd: r.refundDueUsd ?? 0,
+    coupon: r.coupon ? { code: r.coupon.code, title: r.coupon.title, label: couponLabel(r.coupon) } : undefined,
     status: r.status,
   };
 }
@@ -99,6 +103,8 @@ export interface Quote {
   lines: { label: string; amountUsd: number }[];
   amountUsd: number;
   foodDepositUsd: number;
+  /** The promo code on this booking, if any. */
+  discount?: { code: string; label: string };
 }
 
 /** Turns requested dishes into priced lines from the menu; unknown dishes are an error. */
@@ -118,18 +124,24 @@ function priceLines(items: z.infer<typeof preorderInput>): Result<PreorderLine[]
 const foodDeposit = (total: number) =>
   total > 0 ? Math.min(total, Math.max(DEPOSIT_RULES.preorderMinUsd, Math.round((total * DEPOSIT_RULES.preorderPercent) / 100))) : 0;
 
-function quote(parts: { repeat?: boolean; change?: boolean; food?: PreorderLine[]; foodAlreadyPaid?: number }): Quote {
+function quote(parts: { repeat?: boolean; change?: boolean; food?: PreorderLine[]; foodAlreadyPaid?: number; coupon?: AppliedCoupon }): Quote {
   const lines: Quote["lines"] = [];
   if (parts.repeat) lines.push({ label: "Token for an extra booking", amountUsd: DEPOSIT_RULES.repeatBookingUsd });
   if (parts.change) lines.push({ label: "Token to change date, time or guests", amountUsd: DEPOSIT_RULES.changeFeeUsd });
   const paid = parts.foodAlreadyPaid ?? 0;
-  let food = Math.max(0, foodDeposit(preorderTotal(parts.food)) - paid);
+  // The food token is worked out on the discounted food total.
+  let food = Math.max(0, foodDeposit(discounted(preorderTotal(parts.food), parts.coupon)) - paid);
   if (paid > 0 && food < DEPOSIT_RULES.minTopUpUsd) food = 0;
   if (food > 0) {
     const label = paid > 0 ? `Top-up for the extra food (${DEPOSIT_RULES.preorderPercent}% of food)` : `Food pre-order token (${DEPOSIT_RULES.preorderPercent}% of food, min $${DEPOSIT_RULES.preorderMinUsd})`;
     lines.push({ label, amountUsd: food });
   }
-  return { lines, amountUsd: lines.reduce((s, l) => s + l.amountUsd, 0), foodDepositUsd: food };
+  return {
+    lines,
+    amountUsd: lines.reduce((s, l) => s + l.amountUsd, 0),
+    foodDepositUsd: food,
+    discount: parts.coupon ? { code: parts.coupon.code, label: couponLabel(parts.coupon) } : undefined,
+  };
 }
 
 async function newPayment(r: Reservation, kind: Payment["kind"], q: Quote, change?: PendingChange): Promise<Payment> {
@@ -292,7 +304,14 @@ async function createChecked(input: ReservationInput, ctx: Ctx, preview: boolean
     return duplicate;
   }
 
-  const q = quote({ repeat: mine.length > 0, food: food.data });
+  let coupon: AppliedCoupon | undefined;
+  if (input.promoCode) {
+    const c = await checkCoupon(input.promoCode, { customerId: ctx.customerId, phone: input.phone, partySize: input.partySize });
+    if (!c.ok) return { ok: false, error: c.error };
+    coupon = c.coupon;
+  }
+
+  const q = quote({ repeat: mine.length > 0, food: food.data, coupon });
   const table = pickTable(await floorOn(input.date), input.time, input.partySize);
   if (!table) return { ok: false, error: `${formatTime12(input.time)} just filled up for ${input.partySize}. Please pick another time.` };
 
@@ -301,6 +320,7 @@ async function createChecked(input: ReservationInput, ctx: Ctx, preview: boolean
     id: newId(),
     code: preview ? "OE-PREVIEW" : await uniqueCode(),
     customerId: ctx.customerId,
+    coupon,
     name: input.name,
     phone: input.phone,
     email: input.email || undefined,
@@ -446,7 +466,7 @@ export async function modifyReservation(
       }
     }
 
-    const q = quote({ change: scheduleChanged, food: next.preorder, foodAlreadyPaid: r.foodDepositUsd ?? 0 });
+    const q = quote({ change: scheduleChanged, food: next.preorder, foodAlreadyPaid: r.foodDepositUsd ?? 0, coupon: r.coupon });
     if (opts.preview) return { ok: true, data: { ...publicView({ ...r, ...next }), quote: q } };
 
     if (q.amountUsd > 0) {

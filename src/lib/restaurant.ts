@@ -239,20 +239,59 @@ export const MENU: MenuItem[] = [
   { id: "red-wine", name: "Agiorgitiko (glass)", cuisine: "Mediterranean", category: "Drinks", price: 14, description: "Soft Greek red from Nemea, dark cherry and spice.", dietary: ["vegan", "vegetarian", "gluten-free", "dairy-free"], allergens: [] },
 ];
 
+export type OfferTheme = "gold" | "ember" | "olive" | "night";
+
+/** A promo code attached to an offer, checked on the server when a guest books. */
+export interface Coupon {
+  code: string; // e.g. NEW10 (stored upper-case)
+  percentOff?: number; // 1–100, off the whole bill
+  amountOffUsd?: number; // or a flat amount off the bill
+  /** Only for guests who haven't booked with us before. */
+  newCustomersOnly: boolean;
+  minGuests?: number;
+  /** Total redemptions allowed across all guests (leave out for no limit). */
+  maxUses?: number;
+}
+
 export interface Offer {
   id: string;
   title: string;
+  /** When it runs, in words, e.g. "Tuesday to Friday · 5 to 6:30 pm". */
   when: string;
   detail: string;
   image: string;
   /** Short line for the announcement bar. */
   banner: string;
-  /** Last day the offer runs (restaurant local date). Leave out for ongoing offers. */
+  /** Small label on the banner, e.g. "New guests" or "Limited". */
+  badge?: string;
+  /** First and last day the offer shows (restaurant local dates). Leave out for always. */
+  startsOn?: string;
   endsOn?: string;
+  active: boolean;
+  /** Show as a large promo banner on the home page. */
+  showOnHome: boolean;
+  theme: OfferTheme;
+  sort: number;
+  coupon?: Coupon;
 }
 
-// Offers shown on the site and known to the AI host (get_restaurant_info, topic "offers_events").
-export const OFFERS: Offer[] = [
+// The starting set of offers. They're copied into the database the first time; after
+// that the owner manages offers from the dashboard (Offers tab).
+export const DEFAULT_OFFERS: Offer[] = [
+  {
+    id: "welcome-new10",
+    title: "10% off your first booking",
+    when: "New guests · any day we're open",
+    detail: "Book your first table online with code NEW10 and get 10% off your bill, including any food you pre-order. One use per guest.",
+    image: "/images/interior.jpg",
+    banner: "New here? Use code NEW10 for 10% off your first booking.",
+    badge: "New guests",
+    active: true,
+    showOnHome: true,
+    theme: "gold",
+    sort: 0,
+    coupon: { code: "NEW10", percentOff: 10, newCustomersOnly: true },
+  },
   {
     id: "new-years-eve",
     title: "New Year's Eve by the Fire",
@@ -260,7 +299,12 @@ export const OFFERS: Offer[] = [
     detail: "A five-course tasting menu from the wood fire with a glass of Champagne. $95 per guest, wine pairing +$45. Reservations required.",
     image: "/images/nye.jpg",
     banner: "New Year's Eve tasting menu, 5 courses with Champagne, $95. Tables are going fast.",
+    badge: "Limited · One night only",
     endsOn: "2026-12-31",
+    active: true,
+    showOnHome: false,
+    theme: "night",
+    sort: 1,
   },
   {
     id: "golden-hour",
@@ -269,6 +313,10 @@ export const OFFERS: Offer[] = [
     detail: "Half-price wood-fired flatbreads and $8 house wine at the bar and on the patio.",
     image: "/images/happyhour.jpg",
     banner: "Golden Hour, Tue to Fri 5 to 6:30 pm: half-price flatbreads and $8 house wine.",
+    active: true,
+    showOnHome: false,
+    theme: "ember",
+    sort: 2,
   },
   {
     id: "sunday-brunch",
@@ -277,6 +325,10 @@ export const OFFERS: Offer[] = [
     detail: "Bottomless mimosas for $22 with any brunch main. Dogs welcome on the patio.",
     image: "/images/brunch.jpg",
     banner: "Sunday Brunch: bottomless mimosas $22 with any brunch main.",
+    active: true,
+    showOnHome: false,
+    theme: "olive",
+    sort: 3,
   },
   {
     id: "date-night",
@@ -285,11 +337,24 @@ export const OFFERS: Offer[] = [
     detail: "Three courses for two with a bottle of house wine, $89 for the table.",
     image: "/images/dining.jpg",
     banner: "Date Night Tuesday: three courses for two with a bottle of wine, $89.",
+    active: true,
+    showOnHome: false,
+    theme: "night",
+    sort: 4,
   },
 ];
 
-/** Offers still running on the given date (YYYY-MM-DD). */
-export const activeOffers = (today?: string | null) => OFFERS.filter((o) => !o.endsOn || !today || today <= o.endsOn);
+/** Offers that are switched on and running on the given date (YYYY-MM-DD). */
+export const liveOffers = (offers: Offer[], today?: string | null) =>
+  offers
+    .filter((o) => o.active && (!today || ((!o.startsOn || today >= o.startsOn) && (!o.endsOn || today <= o.endsOn))))
+    .sort((a, b) => a.sort - b.sort);
+
+/** Photos the owner can pick for an offer banner. */
+export const BANNER_IMAGES = [
+  "interior", "dining", "hero", "nye", "happyhour", "brunch", "bar", "lounge", "patio", "chef", "kitchen", "tandoor", "wok", "toast", "event",
+  "rooftop", "rooftop-night", "rooftop-sunset", "rooftop-party", "rooftop-lounge", "birthday", "anniversary2", "menu-hero",
+].map((n) => `/images/${n}.jpg`);
 
 /** Every menu item has a matching photo in /public/images. */
 export const menuImage = (id: string) => `/images/${id}.jpg`;

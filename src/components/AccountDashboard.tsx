@@ -26,6 +26,7 @@ interface Booking {
   preorderTotalUsd: number;
   paidUsd: number;
   refundDueUsd: number;
+  coupon?: { code: string; title: string; label: string };
   status: "pending_payment" | "confirmed" | "cancelled" | "seated" | "no_show";
   createdAt: string;
   channel: string;
@@ -233,6 +234,7 @@ export default function AccountDashboard({ timezone }: { timezone: string }) {
                         </div>
                       )}
                       {b.paidUsd > 0 && <div><dt className="text-xs text-muted">Tokens paid</dt><dd><Price usd={b.paidUsd} /> (off your bill)</dd></div>}
+                      {b.coupon && <div><dt className="text-xs text-muted">Promo code</dt><dd><span className="font-mono font-semibold text-gold">{b.coupon.code}</span> · {b.coupon.label}</dd></div>}
                       {b.refundDueUsd > 0 && <div><dt className="text-xs text-muted">Refund</dt><dd><Price usd={b.refundDueUsd} /> on its way</dd></div>}
                     </dl>
                   )}

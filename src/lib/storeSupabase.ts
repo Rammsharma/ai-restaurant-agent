@@ -1,5 +1,5 @@
 import "server-only";
-import type { DiningTable } from "./restaurant";
+import type { DiningTable, Offer } from "./restaurant";
 import type { EventRecord, Handoff, Payment, Reservation, ReservationStatus } from "./store";
 import { adminSupabase } from "./supabase/admin";
 
@@ -34,6 +34,7 @@ export interface BookingRow {
   paid_usd: number | string;
   food_deposit_usd: number | string;
   refund_due_usd: number | string;
+  coupon: Reservation["coupon"] | null;
   hold_until: string | null;
   channel: string;
   source: string | null;
@@ -62,6 +63,7 @@ export function fromRow(b: BookingRow): Reservation {
     paidUsd: num(b.paid_usd),
     foodDepositUsd: num(b.food_deposit_usd) || undefined,
     refundDueUsd: num(b.refund_due_usd) || undefined,
+    coupon: und(b.coupon),
     holdUntil: und(b.hold_until),
     occasion: und(b.occasion),
     notes: und(b.special_requests),
@@ -93,6 +95,7 @@ function toRow(r: Partial<Reservation>): Partial<BookingRow> {
   if ("paidUsd" in r) set("paid_usd", r.paidUsd ?? 0);
   if ("foodDepositUsd" in r) set("food_deposit_usd", r.foodDepositUsd ?? 0);
   if ("refundDueUsd" in r) set("refund_due_usd", r.refundDueUsd ?? 0);
+  if ("coupon" in r) set("coupon", r.coupon ?? null);
   if ("holdUntil" in r) set("hold_until", r.holdUntil ?? null);
   if ("occasion" in r) set("occasion", r.occasion ?? null);
   if ("notes" in r) set("special_requests", r.notes ?? null);
@@ -133,6 +136,14 @@ export const sb = {
   async findByCode(code: string): Promise<Reservation | null> {
     const row = check(await db().from("bookings").select("*").eq("booking_reference", code).maybeSingle()) as BookingRow | null;
     return row ? fromRow(row) : null;
+  },
+  async reservationsByPhone(last10: string): Promise<Reservation[]> {
+    const rows = check(await db().from("bookings").select("*").like("customer_phone", `%${last10.slice(-4)}`).limit(1000)) as BookingRow[];
+    return rows.map(fromRow).filter((r) => r.phone.replace(/[^0-9]/g, "").slice(-10) === last10);
+  },
+  async reservationsWithCoupon(code: string): Promise<Reservation[]> {
+    const rows = check(await db().from("bookings").select("*").eq("coupon->>code", code).limit(10000)) as BookingRow[];
+    return rows.map(fromRow);
   },
   async customerReservations(customerId: string): Promise<Reservation[]> {
     const rows = check(
@@ -181,6 +192,18 @@ export const sb = {
   },
   async deleteTable(id: string) {
     check(await db().from("dining_tables").delete().eq("id", id));
+  },
+
+  // ---------- Offers ----------
+  async listOffers(): Promise<Offer[]> {
+    const rows = check(await db().from("offers").select("data")) as { data: Offer }[];
+    return rows.map((r) => r.data);
+  },
+  async upsertOffers(os: Offer[]) {
+    check(await db().from("offers").upsert(os.map((o) => ({ id: o.id, data: o }))));
+  },
+  async deleteOffer(id: string) {
+    check(await db().from("offers").delete().eq("id", id));
   },
 
   // ---------- Handoffs & events ----------

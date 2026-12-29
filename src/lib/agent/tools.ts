@@ -1,9 +1,13 @@
 import "server-only";
 import { z } from "zod";
 import { availability, checkDate, restaurantNow } from "../availability";
-import { DEPOSIT_RULES, MENU, POLICIES, RESERVATION_RULES, RESTAURANT, ROOFTOP_PACKAGES, activeOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
+import { DEPOSIT_RULES, MENU, POLICIES, RESERVATION_RULES, RESTAURANT, ROOFTOP_PACKAGES, liveOffers, fullAddress, hoursSummary, type Allergen, type Dietary } from "../restaurant";
 import { cancelReservation, createReservation, findOwnReservation, publicView, modifyReservation, type Ctx, type PublicReservation } from "../reservations";
-import { insertHandoff, logEvent, newId } from "../store";
+import { insertHandoff, listOffers, logEvent, newId } from "../store";
+import type { Coupon } from "../restaurant";
+
+const promoText = (c: Coupon) =>
+  `${c.code}: ${c.percentOff ? `${c.percentOff}%` : `$${c.amountOffUsd}`} off the bill${c.newCustomersOnly ? ", first-time guests only" : ""}, one use per guest`;
 
 // JSON Schema tool declarations sent to the model. Every rule that matters
 // (party size, opening hours, capacity, identity checks) is enforced in code below,
@@ -141,7 +145,7 @@ const confirmed = (flag: boolean, ctx: Ctx) => flag && ctx.confirmable !== false
 
 const NEEDS_CONTACT = new Set(["large_party", "private_event", "lost_item"]);
 
-function info(topic: (typeof TOPICS)[number]): Record<string, unknown> {
+async function info(topic: (typeof TOPICS)[number]): Promise<Record<string, unknown>> {
   switch (topic) {
     case "hours":
       return { timezone: RESTAURANT.timezoneLabel, weekly_hours: hoursSummary(), note: "Closed Mondays, Christmas Day and New Year's Day. Kitchen takes last reservations 1 hour before close." };
@@ -171,7 +175,7 @@ function info(topic: (typeof TOPICS)[number]): Record<string, unknown> {
       return { takeout: POLICIES.takeout, phone: RESTAURANT.phone };
     case "offers_events": {
       const today = restaurantNow().date;
-      return { offers: activeOffers(today).map((o) => ({ title: o.title, when: o.when, detail: o.detail })), note: "Book offers like any reservation; mention the offer in notes." };
+      return { offers: liveOffers(await listOffers(), today).map((o) => ({ title: o.title, when: o.when, detail: o.detail, promo_code: o.coupon ? promoText(o.coupon) : undefined })), note: "Book offers like any reservation; mention the offer in notes. Promo codes are entered on the website Reserve page." };
     }
     case "about":
       return { name: RESTAURANT.name, description: RESTAURANT.description, cuisine: RESTAURANT.cuisine, price_range: RESTAURANT.priceRange };
@@ -250,7 +254,7 @@ export async function runTool(name: string, rawArgs: unknown, ctx: Ctx): Promise
   switch (name as ToolName) {
     case "get_restaurant_info": {
       const { topic } = a as z.infer<typeof schemas.get_restaurant_info>;
-      return { result: { ok: true, ...info(topic) } };
+      return { result: { ok: true, ...(await info(topic)) } };
     }
     case "search_menu":
       return { result: { ok: true, ...searchMenu(a) } };

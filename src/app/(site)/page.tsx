@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { AskOliveButton, CallLink, DirectionsLink, ReserveLink } from "@/components/Actions";
 import OfferCards from "@/components/OfferCards";
+import PromoBanner from "@/components/PromoBanner";
 import { ItemVegMark } from "@/components/VegMark";
 import { Price, PriceText } from "@/components/Price";
 import { FAQS, MENU, POLICIES, RESTAURANT, fullAddress, hoursSummary, menuImage } from "@/lib/restaurant";
@@ -72,6 +73,9 @@ export default function Home() {
           ))}
         </div>
       </section>
+
+      {/* Promo banners (managed in the dashboard's Offers tab) */}
+      <PromoBanner />
 
       {/* Offers */}
       <section id="offers" className="mx-auto max-w-7xl scroll-mt-28 px-5 py-24 lg:px-8">
