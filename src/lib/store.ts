@@ -4,7 +4,7 @@ import os from "os";
 import path from "path";
 import { MongoClient, type Db } from "mongodb";
 import { DEFAULT_OFFERS, DEFAULT_TABLES, type DiningTable, type Offer } from "./restaurant";
-import { sb } from "./storeSupabase";
+import { MissingMigrationError, sb } from "./storeSupabase";
 import { adminSupabaseEnabled } from "./supabase/admin";
 
 export type ReservationStatus = "pending_payment" | "confirmed" | "cancelled" | "seated" | "no_show";
@@ -368,7 +368,14 @@ const sortTables = (ts: DiningTable[]) => [...ts].sort((a, b) => a.id.localeComp
 export async function listOffers(): Promise<Offer[]> {
   const sortOffers = (os: Offer[]) => [...os].sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title));
   if (supa()) {
-    let os = await sb.listOffers();
+    let os: Offer[];
+    try {
+      os = await sb.listOffers();
+    } catch (e) {
+      // Before the offers migration runs, the site shows the built-in offers (read only).
+      if (e instanceof MissingMigrationError) return sortOffers(DEFAULT_OFFERS);
+      throw e;
+    }
     if (os.length === 0) {
       await sb.upsertOffers(DEFAULT_OFFERS.map((o) => ({ ...o })));
       os = await sb.listOffers();
@@ -487,6 +494,18 @@ export async function reservationsByPhone(phone: string): Promise<Reservation[]>
 }
 
 /** Every booking that used this promo code. */
+/** False on Supabase until the offers migration has added bookings.coupon. */
+export async function couponsReady(): Promise<boolean> {
+  if (!supa()) return true;
+  try {
+    await sb.probeCoupons();
+    return true;
+  } catch (e) {
+    if (e instanceof MissingMigrationError) return false;
+    throw e;
+  }
+}
+
 export async function reservationsWithCoupon(code: string): Promise<Reservation[]> {
   if (supa()) return sb.reservationsWithCoupon(code);
   const all = await reservationsBetween("0000-01-01", "9999-12-31");

@@ -1,7 +1,7 @@
 import "server-only";
 import { restaurantNow } from "./availability";
 import { liveOffers, type Offer } from "./restaurant";
-import { customerReservations, listOffers, reservationsByPhone, reservationsWithCoupon, type AppliedCoupon, type Reservation } from "./store";
+import { couponsReady, customerReservations, listOffers, reservationsByPhone, reservationsWithCoupon, type AppliedCoupon, type Reservation } from "./store";
 
 export type CouponResult = { ok: true; coupon: AppliedCoupon; offer: Offer; label: string } | { ok: false; error: string };
 
@@ -32,6 +32,7 @@ export async function checkCoupon(
 ): Promise<CouponResult> {
   const code = normalizeCode(rawCode);
   if (!code) return { ok: false, error: "Enter a promo code." };
+  if (!(await couponsReady())) return { ok: false, error: "Promo codes aren't switched on yet. You can still book without one." };
   const today = restaurantNow().date;
   const offer = liveOffers(await listOffers(), today).find((o) => o.coupon && normalizeCode(o.coupon.code) === code);
   if (!offer?.coupon) return { ok: false, error: `"${code}" isn't a valid promo code right now.` };

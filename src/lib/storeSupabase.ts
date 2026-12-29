@@ -95,7 +95,8 @@ function toRow(r: Partial<Reservation>): Partial<BookingRow> {
   if ("paidUsd" in r) set("paid_usd", r.paidUsd ?? 0);
   if ("foodDepositUsd" in r) set("food_deposit_usd", r.foodDepositUsd ?? 0);
   if ("refundDueUsd" in r) set("refund_due_usd", r.refundDueUsd ?? 0);
-  if ("coupon" in r) set("coupon", r.coupon ?? null);
+  // Only sent when a code was used, so bookings still work before the offers migration runs.
+  if (r.coupon) set("coupon", r.coupon);
   if ("holdUntil" in r) set("hold_until", r.holdUntil ?? null);
   if ("occasion" in r) set("occasion", r.occasion ?? null);
   if ("notes" in r) set("special_requests", r.notes ?? null);
@@ -111,8 +112,13 @@ function toRow(r: Partial<Reservation>): Partial<BookingRow> {
 /** Thrown when the database refuses a second active booking for the same customer and slot. */
 export class DuplicateSlotError extends Error {}
 
+/** The offers migration (supabase/migrations/20261230000000_offers_and_coupons.sql) hasn't been run. */
+export class MissingMigrationError extends Error {}
+
 function check<T>(res: { data: T; error: { message: string; code?: string } | null }): T {
   if (res.error) {
+    // PGRST205: table not found, PGRST204 / 42703: column not found.
+    if (["PGRST205", "PGRST204", "42703", "42P01"].includes(res.error.code ?? "")) throw new MissingMigrationError(res.error.message);
     if (res.error.code === "23505" && res.error.message.includes("bookings_one_active_per_slot")) throw new DuplicateSlotError(res.error.message);
     throw new Error(`Supabase: ${res.error.message}`);
   }
@@ -195,6 +201,9 @@ export const sb = {
   },
 
   // ---------- Offers ----------
+  async probeCoupons() {
+    check(await db().from("bookings").select("coupon").limit(1));
+  },
   async listOffers(): Promise<Offer[]> {
     const rows = check(await db().from("offers").select("data")) as { data: Offer }[];
     return rows.map((r) => r.data);

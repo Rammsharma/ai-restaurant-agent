@@ -8,6 +8,17 @@ import { BANNER_IMAGES, type Offer, type OfferTheme } from "@/lib/restaurant";
 import { PromoCard } from "../PromoBanner";
 
 type AdminOffer = Offer & { uses: number };
+type ApiReply = { offers?: AdminOffer[]; error?: string; field?: string; needsMigration?: boolean };
+
+/** Reads a reply even when the server sent no JSON (crash, proxy error). */
+async function reply(res: Response): Promise<ApiReply> {
+  const text = await res.text();
+  try {
+    return text ? (JSON.parse(text) as ApiReply) : {};
+  } catch {
+    return { error: `The server answered ${res.status}. Please try again.` };
+  }
+}
 
 const THEMES: { id: OfferTheme; label: string; swatch: string }[] = [
   { id: "gold", label: "Gold", swatch: "bg-gradient-to-br from-[#1a140a] to-[#cfae74]" },
@@ -56,10 +67,21 @@ export default function OffersPanel({ headers }: { headers: () => HeadersInit })
   const [error, setError] = useState<{ msg: string; field?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [today, setToday] = useState("");
+  const [setupNote, setSetupNote] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/offers", { headers: headers(), cache: "no-store" });
-    if (res.ok) setOffers(((await res.json()) as { offers: AdminOffer[] }).offers);
+    try {
+      const res = await fetch("/api/admin/offers", { headers: headers(), cache: "no-store" });
+      const d = await reply(res);
+      if (res.ok && d.offers) {
+        setOffers(d.offers);
+        setLoadError(null);
+      } else setLoadError(d.error ?? `Couldn't load offers (${res.status}).`);
+      setSetupNote(d.needsMigration ? (d.error ?? null) : null);
+    } catch {
+      setLoadError("Couldn't reach the server. Check your connection.");
+    }
   }, [headers]);
 
   useEffect(() => {
@@ -80,8 +102,15 @@ export default function OffersPanel({ headers }: { headers: () => HeadersInit })
       for (let n = 2; offers?.some((x) => x.id === id); n++) id = `${base}-${n}`;
     }
     const body = { ...o, id };
-    const res = await fetch("/api/admin/offers", { method: "PUT", headers: headers(), body: JSON.stringify(body) });
-    const d = (await res.json()) as { error?: string; field?: string };
+    let res: Response, d: ApiReply;
+    try {
+      res = await fetch("/api/admin/offers", { method: "PUT", headers: headers(), body: JSON.stringify(body) });
+      d = await reply(res);
+    } catch {
+      setSaving(false);
+      setError({ msg: "Couldn't reach the server. Check your connection." });
+      return false;
+    }
     setSaving(false);
     if (!res.ok) {
       setError({ msg: d.error ?? "Couldn't save.", field: d.field });
@@ -97,14 +126,18 @@ export default function OffersPanel({ headers }: { headers: () => HeadersInit })
     const { uses, ...rest } = o;
     void uses;
     const res = await fetch("/api/admin/offers", { method: "PUT", headers: headers(), body: JSON.stringify({ ...rest, ...patch }) });
-    if (!res.ok) void alertPopup("error", "Couldn't update", ((await res.json()) as { error?: string }).error);
+    if (!res.ok) void alertPopup("error", "Couldn't update", (await reply(res)).error);
     void load();
   }
 
   async function remove(o: AdminOffer) {
     const sure = await confirmPopup({ title: `Delete "${o.title}"?`, text: o.coupon ? `Its code ${o.coupon.code} stops working. Bookings that already used it keep their discount.` : "It disappears from the website.", confirmText: "Delete offer", danger: true });
     if (!sure) return;
-    await fetch(`/api/admin/offers?id=${encodeURIComponent(o.id)}`, { method: "DELETE", headers: headers() });
+    const res = await fetch(`/api/admin/offers?id=${encodeURIComponent(o.id)}`, { method: "DELETE", headers: headers() });
+    if (!res.ok) {
+      void alertPopup("error", "Couldn't delete", (await reply(res)).error);
+      return;
+    }
     void toast("success", "Offer deleted");
     void load();
   }
@@ -126,7 +159,20 @@ export default function OffersPanel({ headers }: { headers: () => HeadersInit })
         </button>
       </div>
 
-      {!offers ? (
+      {setupNote && (
+        <div role="alert" className="rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900 ring-1 ring-amber-200">
+          <p className="font-semibold">One setup step left</p>
+          <p className="mt-1">{setupNote}</p>
+          <p className="mt-1 text-amber-800">Until then the website shows the built-in offers below, and promo codes are switched off.</p>
+        </div>
+      )}
+
+      {loadError && !offers ? (
+        <div role="alert" className="rounded-2xl bg-red-50 px-5 py-4 text-sm text-red-800 ring-1 ring-red-200">
+          {loadError}{" "}
+          <button onClick={() => void load()} className="font-semibold underline">Try again</button>
+        </div>
+      ) : !offers ? (
         <div className="grid gap-4 md:grid-cols-2">{[0, 1].map((i) => <div key={i} className="h-64 animate-pulse rounded-2xl bg-white ring-1 ring-stone-200" />)}</div>
       ) : offers.length === 0 ? (
         <p className="rounded-2xl bg-white px-5 py-10 text-center text-sm text-stone-500 ring-1 ring-stone-200">No offers yet. Add your first one.</p>
